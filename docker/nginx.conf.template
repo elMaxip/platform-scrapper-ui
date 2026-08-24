@@ -1,0 +1,78 @@
+# Servir la SPA y hacer de proxy al monitor.
+#
+# `${MONITOR_API}` and `${NGINX_PORT}` are filled in by the nginx image's own
+# entrypoint when the container starts, from the environment.
+
+server {
+    listen       ${NGINX_PORT};
+    server_name  _;
+
+    root  /usr/share/nginx/html;
+    index index.html;
+
+    # The monitor's own answers are never cacheable and some of them are large;
+    # buffering them would only add latency to a poll.
+    proxy_http_version 1.1;
+    proxy_buffering    off;
+    proxy_set_header   Host              $host;
+    proxy_set_header   X-Real-IP         $remote_addr;
+    proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header   X-Forwarded-Proto $scheme;
+
+    # Everything the app asks the monitor for. It asks over relative paths on
+    # purpose (see the Dockerfile), so this is what makes the request
+    # same-origin: no CORS, and the monitor's own session cookie is sent back
+    # by the browser without any of it being cross-site.
+    location /api/ {
+        proxy_pass ${MONITOR_API};
+        # Long enough for a config write that runs the real loader, and for the
+        # log snapshot on a busy monitor.
+        proxy_read_timeout 120s;
+    }
+
+    # The log stream. A websocket does not upgrade through a proxy unless the
+    # proxy is told to expect one -- the same two headers `vite.config.ts`
+    # needs `ws: true` for -- and without them the console silently never
+    # connects and the Estado screen falls back to polling.
+    location /ws/ {
+        proxy_pass ${MONITOR_API};
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        # A log socket is idle whenever the monitor is, which is most of the
+        # time; the default 60 seconds would close it every minute and the
+        # console would spend its life reconnecting.
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    # The live view of the scraper's own Chromium, which the monitor serves
+    # from /vnc (the noVNC page) with its websocket bridge on /ws/vnc, already
+    # covered by the block above.
+    #
+    # Without this the page fell through to the SPA fallback at the bottom and
+    # answered with index.html: the app, loaded inside the app, instead of the
+    # browser view. It matters more than it looks — this is the screen you use
+    # to solve a CAPTCHA or finish a Facebook login, which is exactly the thing
+    # you cannot do when you are away from the machine.
+    location /vnc {
+        proxy_pass ${MONITOR_API};
+        proxy_read_timeout 120s;
+    }
+
+    # The built assets carry a content hash in their names, so a given URL's
+    # contents can never change -- which is exactly when a long cache is safe.
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    # Routing is client-side (`useRoute.ts`, hash-based), but a reload of any
+    # path still has to be answered with the app rather than with a 404, and
+    # index.html itself must never be cached or a deploy is invisible until
+    # somebody clears their browser.
+    location / {
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache";
+    }
+}

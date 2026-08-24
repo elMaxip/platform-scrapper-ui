@@ -1,0 +1,320 @@
+// Explorador de publicaciones del scraper de Facebook Marketplace.
+//
+// Dos secciones: los resultados que el scraper ya encontró (grupos ->
+// publicaciones -> detalle) y las búsquedas configuradas, que se editan
+// directamente sobre el config.toml del monitor a través de su API.
+
+import { useState } from 'react'
+import { useConfig } from './hooks/useConfig'
+import { useListings } from './hooks/useListings'
+import { useLogs } from './hooks/useLogs'
+import { useMonitor } from './hooks/useMonitor'
+import { useRoute } from './hooks/useRoute'
+import { useScraperState } from './hooks/useScraperState'
+import { useSearchControls } from './hooks/useSearchControls'
+import type { Group } from './lib/groups'
+import { allListings } from './lib/groups'
+import type { Listing } from './lib/normalize'
+import { foldText } from './lib/normalize'
+import { formatListingCount, formatRelative } from './lib/format'
+import { ConfirmDialog } from './components/ConfirmDialog'
+import { GroupsView } from './components/GroupsView'
+import { GroupView } from './components/GroupView'
+import { ListingDetail } from './components/ListingDetail'
+import { SearchesView } from './components/SearchesView'
+import { SettingsView } from './components/SettingsView'
+import { StatusView } from './components/StatusView'
+import { EmptyState, ErrorState, SkeletonGrid } from './components/ui'
+
+/** The delete waiting for confirmation. */
+type Pending =
+  | { kind: 'group'; group: Group }
+  | { kind: 'listing'; listing: Listing }
+
+function App() {
+  const { listings, groups, status, error, progress, lastSync, refresh, remove } = useListings()
+  const config = useConfig()
+  const monitor = useMonitor()
+  const { route, navigate } = useRoute()
+  // The log socket runs only while its screen is open: it is a live connection
+  // and a per-record re-render, neither of which the results view needs.
+  const logs = useLogs(route.view === 'status')
+  // A record arriving is the cue to re-read the scraper's state, which is why
+  // the pulse is threaded through rather than polled harder.
+  const scraper = useScraperState(logs.pulse)
+  // The buttons that steer the pass under way. They read the monitor's own
+  // report so a request already picked up is not claimed twice, and they refresh
+  // it afterwards so its answer replaces the optimistic one straight away.
+  const controls = useSearchControls(scraper.state?.scraping ?? null, scraper.refresh)
+
+  const [query, setQuery] = useState('')
+  const [pending, setPending] = useState<Pending | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const group =
+    route.view === 'group' || route.view === 'listing'
+      ? groups.find((candidate) => candidate.id === route.groupId)
+      : null
+  // Both halves: a rejected listing is reachable once the group is showing them,
+  // and its detail has to open like any other.
+  const listing =
+    route.view === 'listing' && group
+      ? allListings(group).find((candidate) => candidate.key === route.listingKey)
+      : undefined
+
+  async function confirmDelete() {
+    if (!pending) return
+    setDeleting(true)
+    try {
+      if (pending.kind === 'group') {
+        // Everything the group holds, including what the filters rejected:
+        // "eliminar grupo" means the group, not the part currently on screen.
+        const keys = allListings(pending.group).map((item) => item.key)
+        const deleted = await remove(keys)
+        setNotice(`Se eliminó “${pending.group.name}” (${formatListingCount(deleted)}).`)
+        // The group no longer exists, so no route below it can resolve.
+        navigate({ view: 'groups' })
+      } else {
+        await remove([pending.listing.key])
+        setNotice('Publicación eliminada.')
+        // Leaving the detail of something just deleted would show a dead end.
+        if (route.view === 'listing') navigate({ view: 'group', groupId: route.groupId })
+      }
+      setPending(null)
+    } catch (caught) {
+      setNotice(
+        caught instanceof Error
+          ? `No se pudo eliminar: ${caught.message}`
+          : 'No se pudo eliminar.',
+      )
+      setPending(null)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const onSearches = route.view === 'searches'
+  const onSettings = route.view === 'settings'
+  const onStatus = route.view === 'status'
+  const onConfig = onSearches || onSettings || onStatus
+  const searchable = route.view === 'groups' || route.view === 'group'
+  const busy = status === 'loading' || status === 'refreshing'
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="topbar__brand">
+          <a className="brand" href="#/" onClick={() => setQuery('')}>
+            <span className="brand__mark" aria-hidden="true" />
+            <span className="brand__text">
+              <strong>Marketplace</strong>
+              <span>Explorador de publicaciones</span>
+            </span>
+          </a>
+          <nav className="tabs" aria-label="Secciones">
+            <a className={`tab${onConfig ? '' : ' is-active'}`} href="#/">
+              Resultados
+            </a>
+            <a className={`tab${onSearches ? ' is-active' : ''}`} href="#/busquedas">
+              Búsquedas
+            </a>
+            <a className={`tab${onSettings ? ' is-active' : ''}`} href="#/ajustes">
+              Ajustes
+            </a>
+            <a className={`tab${onStatus ? ' is-active' : ''}`} href="#/estado">
+              Estado
+              {/* The one thing worth interrupting any screen for: a change the
+                  user saved that the scraper has not taken up yet. */}
+              {monitor.configSync === 'stale' && (
+                <span className="tab__dot" title="El scraper aún no cargó los últimos cambios" />
+              )}
+            </a>
+          </nav>
+        </div>
+
+        <div className="topbar__tools">
+          {searchable && (
+            <input
+              type="search"
+              className="input"
+              placeholder={route.view === 'groups' ? 'Buscar producto…' : 'Buscar en el grupo…'}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              aria-label="Buscar"
+            />
+          )}
+          {!onConfig && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void refresh()}
+              disabled={busy}
+              title={lastSync ? `Última sincronización ${formatRelative(lastSync)}` : undefined}
+            >
+              {status === 'refreshing' ? 'Actualizando…' : 'Actualizar'}
+            </button>
+          )}
+        </div>
+      </header>
+
+      {!onConfig && status === 'ready' && (
+        <nav className="crumbs" aria-label="Ruta de navegación">
+          <a className="crumbs__link" href="#/" onClick={() => setQuery('')}>
+            Grupos
+          </a>
+          {group && (
+            <>
+              <span className="crumbs__sep" aria-hidden="true">/</span>
+              {route.view === 'listing' ? (
+                <a className="crumbs__link" href={`#/grupo/${encodeURIComponent(group.id)}`}>
+                  {group.name}
+                </a>
+              ) : (
+                <span className="crumbs__current">{group.name}</span>
+              )}
+            </>
+          )}
+          {listing && (
+            <>
+              <span className="crumbs__sep" aria-hidden="true">/</span>
+              <span className="crumbs__current">{listing.title}</span>
+            </>
+          )}
+          <span className="crumbs__count">
+            {route.view === 'groups'
+              ? `${groups.length} ${groups.length === 1 ? 'grupo' : 'grupos'} · ${formatListingCount(listings.length)}`
+              : ''}
+          </span>
+        </nav>
+      )}
+
+      {/* The scraper announcing it has taken up a change, on whatever screen
+          the user is on. Saving and the scraper using it are two different
+          events; this is the second one, and it is the only one the user
+          cannot see for themselves. */}
+      {monitor.appliedNotice && (
+        <div className="notice notice--applied" role="status">
+          <span>{monitor.appliedNotice}</span>
+          <button type="button" className="notice__close" onClick={monitor.dismissApplied}>
+            Cerrar
+          </button>
+        </div>
+      )}
+
+      {notice && !onConfig && (
+        <div className="notice" role="status">
+          <span>{notice}</span>
+          <button type="button" className="notice__close" onClick={() => setNotice(null)}>
+            Cerrar
+          </button>
+        </div>
+      )}
+
+      <main className="main">
+        {onStatus ? (
+          <StatusView
+            state={scraper.state}
+            status={scraper.status}
+            error={scraper.error}
+            refresh={scraper.refresh}
+            monitor={monitor}
+            logs={logs}
+            config={config}
+            onOpenSearches={() => navigate({ view: 'searches' })}
+            controls={controls}
+          />
+        ) : onSettings ? (
+          <SettingsView config={config} vncEnabled={monitor.vncEnabled} />
+        ) : onSearches ? (
+          <SearchesView
+            config={config}
+            monitor={monitor}
+            resultsCountFor={(name) =>
+              groups.find((candidate) => candidate.id === foldText(name))?.count ?? 0
+            }
+            onOpenResults={(name) => navigate({ view: 'group', groupId: foldText(name) })}
+            onOpenSettings={() => navigate({ view: 'settings' })}
+          />
+        ) : status === 'error' && error ? (
+          <ErrorState error={error} onRetry={() => void refresh()} />
+        ) : status === 'loading' ? (
+          <>
+            {progress > 0 && (
+              <p className="loading-note">{`Sincronizando ${progress} publicaciones…`}</p>
+            )}
+            <SkeletonGrid />
+          </>
+        ) : route.view === 'groups' ? (
+          <GroupsView
+            groups={groups}
+            targets={config.targets}
+            query={query}
+            onOpen={(target) => {
+              setQuery('')
+              navigate({ view: 'group', groupId: target.id })
+            }}
+            onDelete={(target) => setPending({ kind: 'group', group: target })}
+            onClearQuery={() => setQuery('')}
+          />
+        ) : !group ? (
+          <EmptyState
+            title="Ese grupo ya no existe"
+            message="Puede que lo hayas eliminado o que el monitor haya limpiado su caché."
+            action={
+              <a className="btn btn--primary" href="#/">
+                Volver a los grupos
+              </a>
+            }
+          />
+        ) : route.view === 'group' ? (
+          <GroupView
+            group={group}
+            targets={config.targets}
+            query={query}
+            onOpenListing={(target) => {
+              setQuery('')
+              navigate({ view: 'listing', groupId: group.id, listingKey: target.key })
+            }}
+            onDeleteListing={(target) => setPending({ kind: 'listing', listing: target })}
+            onDeleteGroup={() => setPending({ kind: 'group', group })}
+            onClearQuery={() => setQuery('')}
+          />
+        ) : listing ? (
+          <ListingDetail
+            listing={listing}
+            groupName={group.name}
+            onDelete={() => setPending({ kind: 'listing', listing })}
+          />
+        ) : (
+          <EmptyState
+            title="Esa publicación ya no existe"
+            message="Fue eliminada o el monitor dejó de registrarla."
+            action={
+              <a className="btn btn--primary" href={`#/grupo/${encodeURIComponent(group.id)}`}>
+                Volver al grupo
+              </a>
+            }
+          />
+        )}
+      </main>
+
+      {pending && (
+        <ConfirmDialog
+          title={pending.kind === 'group' ? 'Eliminar grupo' : 'Eliminar publicación'}
+          message={
+            pending.kind === 'group'
+              ? `Se eliminarán las ${formatListingCount(allListings(pending.group).length)} de “${pending.group.name}”. El borrado es permanente: el monitor no volverá a registrarlas aunque las encuentre de nuevo.`
+              : `Se eliminará “${pending.listing.title}”. El borrado es permanente: el monitor no volverá a registrarla aunque la encuentre de nuevo.`
+          }
+          confirmLabel={pending.kind === 'group' ? 'Eliminar grupo' : 'Eliminar'}
+          busy={deleting}
+          onConfirm={() => void confirmDelete()}
+          onCancel={() => !deleting && setPending(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+export default App

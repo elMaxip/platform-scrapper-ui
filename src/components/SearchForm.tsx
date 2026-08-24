@@ -1,0 +1,651 @@
+// The editor for one search.
+//
+// Three blocks, in the order the questions actually get asked:
+//
+//   1. the product — what to look for, and what disqualifies a listing
+//   2. notifications and AI — who hears about it, and who judges it
+//   3. the platforms — which ones to search, and what each one is asked
+//
+// The first two are the same wherever the search runs, so they are asked once.
+// The third is a row per platform: a switch and a "Configurar" that opens only
+// the options that platform actually has. Nothing appears in two places, and
+// when the scraper runs is not asked here at all — that is one setting for the
+// whole system, in Ajustes.
+
+import { useState } from 'react'
+import type { MarketplaceInfo, PlatformDraft, PlatformKind } from '../lib/platforms'
+import {
+  AVAILABILITY,
+  CATEGORIES,
+  DATE_LISTED,
+  DELIVERY_METHODS,
+  FB_CONDITIONS,
+  ML_CONDITIONS,
+  ML_SHIPPING_ORIGINS,
+  ML_SITES,
+  DEFAULT_FACEBOOK_LANGUAGE,
+  SORT_BY,
+  emptyPlatformDraft,
+  platformSummary,
+  specOf,
+  validatePlatformDraft,
+} from '../lib/platforms'
+import type { RegionDraft } from '../lib/regions'
+import type { Choice, SearchDraft } from '../lib/searchConfig'
+import { CURRENCIES, RATINGS, validateDraft } from '../lib/searchConfig'
+import {
+  ChipSelect,
+  CityRowsEditor,
+  Field,
+  PhaseSelect,
+  Select,
+  TagInput,
+  TextArea,
+  TextInput,
+} from './form'
+
+const FREE_SHIPPING: Choice[] = [
+  { value: '', label: 'Sin definir' },
+  { value: 'true', label: 'Solo con envío gratis' },
+  { value: 'false', label: 'No filtrar por envío' },
+]
+
+interface PlatformFieldsProps {
+  kind: PlatformKind
+  draft: PlatformDraft
+  onChange: (draft: PlatformDraft) => void
+  /** The regions the user has saved, which is all of them: none are built in. */
+  regions: RegionDraft[]
+}
+
+/**
+ * The options of one platform — only the ones it really has.
+ *
+ * The price is here rather than above because it is not the same question on
+ * both: Facebook takes it as a filter on its own search, and Mercado Libre
+ * writes it into the URL in the currency of the country being searched.
+ */
+function PlatformFields({ kind, draft, onChange, regions }: PlatformFieldsProps) {
+  function set<K extends keyof PlatformDraft>(key: K, value: PlatformDraft[K]) {
+    onChange({ ...draft, [key]: value })
+  }
+
+  // Saved regions, plus any name this search already carries that no longer
+  // matches one — a region renamed or deleted outside this form. Showing it is
+  // the point: the monitor will not load a search that names a region that is
+  // not there, so it has to be visible rather than silently dropped on save.
+  const saved = new Set(regions.map((region) => region.name))
+  const regionChoices: Choice[] = [
+    ...regions.map((region) => ({
+      value: region.name,
+      label: region.full_name ? `${region.name} — ${region.full_name}` : region.name,
+    })),
+    ...draft.search_region
+      .filter((name) => !saved.has(name))
+      .map((name) => ({ value: name, label: `${name} — ya no existe` })),
+  ]
+
+  return (
+    <div className="platform-config">
+      <div className="form-grid">
+        <Field
+          label="Precio mínimo"
+          hint="Número entero sin puntos ni símbolos. Se envía como filtro de la búsqueda."
+        >
+          <TextInput
+            value={draft.min_price}
+            onChange={(value) => set('min_price', value)}
+            placeholder="200000"
+          />
+        </Field>
+        <Field
+          label="Precio máximo"
+          hint={
+            <>
+              También acepta “monto MONEDA” (por ejemplo <code>500 USD</code>) y el monitor lo
+              convierte — pero CLP no está entre sus monedas, así que en Chile conviene el número a
+              secas.
+            </>
+          }
+        >
+          <TextInput
+            value={draft.max_price}
+            onChange={(value) => set('max_price', value)}
+            placeholder="600000"
+          />
+        </Field>
+        <Field
+          label="Precio objetivo"
+          wide
+          hint={
+            <>
+              Lo que esperas pagar <em>en esta plataforma</em>. No filtra nada ni se le envía al
+              marketplace: en los resultados, el grupo muestra cuánto se aleja de él la publicación
+              válida más barata de aquí. Va por plataforma porque el mismo producto no vale lo
+              mismo en cada una. Déjalo en blanco y no se muestra.
+            </>
+          }
+        >
+          <TextInput
+            value={draft.target_price}
+            onChange={(value) => set('target_price', value)}
+            placeholder="350000"
+          />
+        </Field>
+      </div>
+
+      {kind === 'facebook' && (
+        <>
+          <h4 className="platform-config__title">Ubicación</h4>
+          <div className="form-grid">
+            <Field
+              label="Ciudades"
+              wide
+              hint={
+                <>
+                  El id o nombre de ciudad sale de la URL de Marketplace:{' '}
+                  <code>facebook.com/marketplace/<b>106647439372422</b>/search?…</code>. El radio se
+                  envía tal cual y Facebook lo interpreta en km o millas según el país de la cuenta.
+                </>
+              }
+            >
+              <CityRowsEditor
+                rows={draft.cities}
+                onChange={(rows) => set('cities', rows)}
+                currencies={CURRENCIES}
+              />
+            </Field>
+            <Field
+              label="Regiones guardadas"
+              wide
+              hint={
+                regionChoices.length === 0 ? (
+                  <>
+                    Todavía no hay ninguna. Una región es un conjunto de ciudades con nombre:
+                    la defines una vez en <strong>Ajustes → Regiones guardadas</strong> y después
+                    la eliges aquí, en vez de repetir el id de la ciudad en cada búsqueda.
+                  </>
+                ) : (
+                  <>
+                    Reemplazan a las ciudades de arriba: si eliges una región, el monitor busca en
+                    sus ciudades. Se definen en <strong>Ajustes → Regiones guardadas</strong>.
+                  </>
+                )
+              }
+            >
+              <ChipSelect
+                values={draft.search_region}
+                onChange={(values) => set('search_region', values)}
+                choices={regionChoices}
+              />
+            </Field>
+            <Field
+              label="Ubicación del vendedor"
+              wide
+              hint="Filtro posterior sobre el texto de ubicación de la publicación: se descarta si no contiene ninguno de estos textos."
+            >
+              <TagInput
+                values={draft.seller_locations}
+                onChange={(values) => set('seller_locations', values)}
+                placeholder="viña del mar, quilpué…"
+              />
+            </Field>
+          </div>
+
+          <h4 className="platform-config__title">Filtros de Facebook</h4>
+          <div className="form-grid">
+            <Field label="Estado del producto" wide>
+              <ChipSelect
+                values={draft.condition}
+                onChange={(values) => set('condition', values)}
+                choices={FB_CONDITIONS}
+              />
+            </Field>
+            <Field label="Categoría">
+              <Select
+                value={draft.category}
+                onChange={(value) => set('category', value)}
+                choices={CATEGORIES}
+              />
+            </Field>
+            <Field label="Orden de los resultados">
+              <Select
+                value={draft.sort_by}
+                onChange={(value) => set('sort_by', value)}
+                choices={SORT_BY}
+              />
+            </Field>
+            <Field
+              label="Publicadas hace"
+              hint="Con dos valores, el primero se usa en la primera búsqueda (barrido amplio) y el segundo en las siguientes."
+            >
+              <PhaseSelect
+                values={draft.date_listed}
+                onChange={(values) => set('date_listed', values)}
+                choices={DATE_LISTED}
+              />
+            </Field>
+            <Field label="Forma de entrega">
+              <PhaseSelect
+                values={draft.delivery_method}
+                onChange={(values) => set('delivery_method', values)}
+                choices={DELIVERY_METHODS}
+              />
+            </Field>
+            <Field label="Disponibilidad">
+              <PhaseSelect
+                values={draft.availability}
+                onChange={(values) => set('availability', values)}
+                choices={AVAILABILITY}
+              />
+            </Field>
+            <Field
+              label="Idioma de Facebook"
+              wide
+              hint={
+                <>
+                  Facebook sirve Marketplace en el idioma de la cuenta, y el monitor lee la página
+                  por sus etiquetas: si no coinciden, la publicación se lee a medias (sin vendedor,
+                  sin estado) y la búsqueda no encuentra nada útil. Tiene que ser el idioma en que
+                  ves tú Facebook al buscar en esta ciudad. Es de esta búsqueda, no del sistema:
+                  otra búsqueda puede usar otro. Por defecto{' '}
+                  <code>{DEFAULT_FACEBOOK_LANGUAGE}</code>.
+                </>
+              }
+            >
+              <TextInput
+                value={draft.language}
+                onChange={(value) => set('language', value)}
+                placeholder={DEFAULT_FACEBOOK_LANGUAGE}
+              />
+            </Field>
+          </div>
+        </>
+      )}
+
+      {kind === 'mercadolibre' && (
+        <>
+          <h4 className="platform-config__title">Filtros de Mercado Libre</h4>
+          <div className="form-grid">
+            <Field
+              label="Sitio"
+              hint="El país cuyo Mercado Libre se busca. Define también la moneda del filtro de precio."
+            >
+              <Select
+                value={draft.site}
+                onChange={(value) => set('site', value)}
+                choices={[{ value: '', label: 'MLC — Chile (por defecto)' }, ...ML_SITES]}
+              />
+            </Field>
+            <Field
+              label="Estado del producto"
+              wide
+              hint="Con uno solo, se pide a Mercado Libre en la búsqueda; con varios, el filtro se aplica sobre los resultados, porque su URL admite una condición a la vez."
+            >
+              <ChipSelect
+                values={draft.condition}
+                onChange={(values) => set('condition', values)}
+                choices={ML_CONDITIONS}
+              />
+            </Field>
+            <Field label="Envío gratis">
+              <Select
+                value={draft.free_shipping}
+                onChange={(value) => set('free_shipping', value)}
+                choices={FREE_SHIPPING}
+              />
+            </Field>
+            <Field
+              label="Origen del envío"
+              hint="Mercado Libre no filtra por ciudad ni radio: sus resultados son de todo el país y esto es lo más parecido a una ubicación."
+            >
+              <Select
+                value={draft.shipping_origin}
+                onChange={(value) => set('shipping_origin', value)}
+                choices={ML_SHIPPING_ORIGINS}
+              />
+            </Field>
+            <Field
+              label="Páginas de resultados"
+              hint="50 publicaciones por página. Por defecto se lee una."
+            >
+              <TextInput
+                value={draft.max_pages}
+                onChange={(value) => set('max_pages', value)}
+                placeholder="1"
+              />
+            </Field>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+interface SearchFormProps {
+  initial: SearchDraft
+  /** Every configured marketplace: one row each. */
+  marketplaces: MarketplaceInfo[]
+  /** Names from `[user.*]`, the only valid targets for `notify`. */
+  users: string[]
+  /** Names from `[ai.*]`. */
+  ais: string[]
+  /** The regions the user has saved, which is all of them: none are built in. */
+  regions: RegionDraft[]
+  saving: boolean
+  /** The server's rejection message, when the last save was refused. */
+  error: string | null
+  onSubmit: (draft: SearchDraft) => void
+  onCancel: () => void
+  /** Take the user to where recipients and AI services are managed. */
+  onOpenSettings: () => void
+}
+
+export function SearchForm({
+  initial,
+  marketplaces,
+  users,
+  ais,
+  regions,
+  saving,
+  error,
+  onSubmit,
+  onCancel,
+  onOpenSettings,
+}: SearchFormProps) {
+  const [draft, setDraft] = useState<SearchDraft>(initial)
+  const [localError, setLocalError] = useState<string | null>(null)
+  const [openPlatform, setOpenPlatform] = useState<string | null>(null)
+
+  function set<K extends keyof SearchDraft>(key: K, value: SearchDraft[K]) {
+    setDraft((current) => ({ ...current, [key]: value }))
+  }
+
+  function setPlatform(marketplaceName: string, value: PlatformDraft) {
+    setDraft((current) => ({
+      ...current,
+      platforms: { ...current.platforms, [marketplaceName]: value },
+    }))
+  }
+
+  function submit() {
+    const platformProblem = marketplaces
+      .map((marketplace) => {
+        const platform = draft.platforms[marketplace.name]
+        return platform ? validatePlatformDraft(platform, marketplace.kind, CURRENCIES) : null
+      })
+      .find(Boolean)
+    const problem = validateDraft(draft) || platformProblem || null
+    setLocalError(problem)
+    if (!problem) onSubmit(draft)
+  }
+
+  return (
+    <form
+      className="form"
+      onSubmit={(event) => {
+        event.preventDefault()
+        submit()
+      }}
+    >
+      {(localError || error) && (
+        <div className="form-error" role="alert">
+          {localError ?? error}
+        </div>
+      )}
+
+      <fieldset className="form-group">
+        <legend className="form-group__title">Información del producto</legend>
+        <div className="form-grid">
+          <Field
+            label="Nombre"
+            hint="Identifica la búsqueda y es el nombre del grupo en los resultados. Cambiarlo separa los resultados nuevos de los ya guardados."
+          >
+            <TextInput
+              value={draft.name}
+              onChange={(value) => set('name', value)}
+              placeholder="playstation 5"
+            />
+          </Field>
+          <Field
+            label="Frases de búsqueda"
+            hint="Lo que se escribe en el buscador de cada plataforma. Cada frase se busca por separado."
+          >
+            <TagInput
+              values={draft.search_phrases}
+              onChange={(values) => set('search_phrases', values)}
+              placeholder="playstation 5, ps5…"
+            />
+          </Field>
+          <Field
+            label="Palabras obligatorias"
+            hint={
+              <>
+                Se descarta la publicación si <strong>ni el título ni la descripción</strong>{' '}
+                contienen alguna de estas. Acepta expresiones con AND, OR y NOT.
+              </>
+            }
+          >
+            <TagInput
+              values={draft.keywords}
+              onChange={(values) => set('keywords', values)}
+              placeholder="consola, sellada…"
+            />
+          </Field>
+          <Field
+            label="Palabras excluidas"
+            hint={
+              <>
+                Descarta la publicación si alguna aparece{' '}
+                <strong>en el título o en la descripción</strong>. Ojo con las palabras comunes:
+                “mando” también descarta una consola cuya descripción diga “incluye 2 mandos”. Las
+                descartadas no se borran —quedan en el grupo, marcadas y fuera de los precios— así
+                que puedes revisar si el filtro se pasó de amplio.
+              </>
+            }
+          >
+            <TagInput
+              values={draft.antikeywords}
+              onChange={(values) => set('antikeywords', values)}
+              placeholder="repuesto, no funciona…"
+            />
+          </Field>
+          <Field
+            label="Vendedores excluidos"
+            wide
+            hint="Se descarta cualquier publicación cuyo vendedor contenga uno de estos nombres. Es un filtro de los resultados, igual que las palabras excluidas, y se aplica en todas las plataformas: no tiene relación con la IA."
+          >
+            <TagInput
+              values={draft.exclude_sellers}
+              onChange={(values) => set('exclude_sellers', values)}
+              placeholder="nombre del vendedor…"
+            />
+          </Field>
+          <Field
+            label="Descripción para la IA"
+            hint="Qué estás buscando exactamente, en tus palabras. Solo se usa si la búsqueda tiene un servicio de IA."
+            wide
+          >
+            <TextArea
+              value={draft.description}
+              onChange={(value) => set('description', value)}
+              placeholder="Una PS5 con lector de discos, en buen estado, con al menos un control."
+            />
+          </Field>
+        </div>
+      </fieldset>
+
+      <fieldset className="form-group">
+        <legend className="form-group__title">Notificaciones e IA</legend>
+        <div className="form-grid">
+          <Field
+            label="Notificar a"
+            wide
+            hint={
+              users.length ? (
+                'Puedes elegir varios. Se administran en Ajustes → Usuarios.'
+              ) : (
+                <>
+                  Todavía no hay a quién avisar.{' '}
+                  <button type="button" className="link-btn" onClick={onOpenSettings}>
+                    Crear un usuario
+                  </button>
+                </>
+              )
+            }
+          >
+            <ChipSelect
+              values={draft.notify}
+              onChange={(values) => set('notify', values)}
+              choices={users.map((user) => ({ value: user, label: user }))}
+            />
+          </Field>
+          <Field
+            label="Servicios de IA"
+            wide
+            hint={
+              ais.length ? (
+                'La IA lee cada publicación y le pone nota de 1 a 5. Se administran en Ajustes → Servicios de IA.'
+              ) : (
+                <>
+                  Sin servicios de IA las publicaciones se guardan y notifican sin evaluar.{' '}
+                  <button type="button" className="link-btn" onClick={onOpenSettings}>
+                    Configurar uno
+                  </button>
+                </>
+              )
+            }
+          >
+            <ChipSelect
+              values={draft.ai}
+              onChange={(values) => set('ai', values)}
+              choices={ais.map((ai) => ({ value: ai, label: ai }))}
+            />
+          </Field>
+          <Field
+            label="Puntaje mínimo de la IA"
+            hint="Solo se notifica si la IA le pone al menos este puntaje. Sin servicios de IA no tiene efecto."
+          >
+            <PhaseSelect
+              values={draft.rating}
+              onChange={(values) => set('rating', values)}
+              choices={RATINGS}
+            />
+          </Field>
+        </div>
+
+        <details className="form-advanced">
+          <summary>Instrucciones para la IA</summary>
+          <p className="form-note">
+            El monitor arma el prompt solo: describe el producto, el precio y la publicación
+            encontrada, agrega el criterio de evaluación y termina pidiendo una nota de 1 a 5. Cada
+            campo de abajo interviene en una parte distinta de ese texto; en blanco, se usa el del
+            monitor.
+          </p>
+          <div className="form-grid">
+            <Field
+              label="Criterio de evaluación"
+              wide
+              hint="Reemplaza la frase que le dice a la IA qué mirar. Por defecto: evaluar qué tan bien calza con lo buscado, revisando descripción, precio de referencia, año, estado y credibilidad del vendedor."
+            >
+              <TextArea
+                value={draft.prompt}
+                onChange={(value) => set('prompt', value)}
+                placeholder="Prioriza consolas con lector de discos y control incluido."
+              />
+            </Field>
+            <Field
+              label="Instrucciones adicionales"
+              wide
+              hint="Se agrega después del criterio, sin reemplazar nada. Es el lugar para una advertencia o un detalle puntual."
+            >
+              <TextArea
+                value={draft.extra_prompt}
+                onChange={(value) => set('extra_prompt', value)}
+                placeholder="Desconfía de publicaciones sin fotos propias."
+              />
+            </Field>
+            <Field
+              label="Escala de puntuación"
+              wide
+              hint="Reemplaza la explicación de qué significa cada nota del 1 al 5. Si la cambias, mantén el formato final “Rating <1-5>: <resumen>”, que es lo que el monitor lee para saber la nota."
+            >
+              <TextArea
+                value={draft.rating_prompt}
+                onChange={(value) => set('rating_prompt', value)}
+              />
+            </Field>
+          </div>
+        </details>
+      </fieldset>
+
+      <fieldset className="form-group">
+        <legend className="form-group__title">Plataformas</legend>
+        <p className="form-note">
+          Dónde buscar este producto. Están todas las que el monitor sabe buscar: elige en cuáles
+          corre esta búsqueda. Cada una solo pregunta lo que ella misma entiende.
+        </p>
+
+        <div className="platform-list">
+          {marketplaces.map((marketplace) => {
+            const spec = specOf(marketplace.kind)
+            const platform = draft.platforms[marketplace.name] ?? emptyPlatformDraft(false)
+            const open = openPlatform === marketplace.name
+            const summary = platformSummary(platform, marketplace.kind)
+            return (
+              <div
+                className={`platform-item${platform.enabled ? ' is-on' : ''}`}
+                key={marketplace.name}
+              >
+                <div className="platform-item__head">
+                  <label className="checkbox platform-item__switch">
+                    <input
+                      type="checkbox"
+                      checked={platform.enabled}
+                      onChange={(event) =>
+                        setPlatform(marketplace.name, {
+                          ...platform,
+                          enabled: event.target.checked,
+                        })
+                      }
+                    />
+                    <span className="platform-item__name">{spec.label}</span>
+                  </label>
+                  <span className="platform-item__fact">
+                    {platform.enabled ? summary || spec.scope : 'No se busca aquí'}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn--small"
+                    disabled={!platform.enabled}
+                    aria-expanded={open}
+                    onClick={() => setOpenPlatform(open ? null : marketplace.name)}
+                  >
+                    {open ? 'Listo' : 'Configurar'}
+                  </button>
+                </div>
+                {open && platform.enabled && (
+                  <PlatformFields
+                    kind={marketplace.kind}
+                    draft={platform}
+                    onChange={(value) => setPlatform(marketplace.name, value)}
+                    regions={regions}
+                  />
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </fieldset>
+
+      <div className="form-actions">
+        <button type="button" className="btn" onClick={onCancel} disabled={saving}>
+          Cancelar
+        </button>
+        <button type="submit" className="btn btn--primary" disabled={saving}>
+          {saving ? 'Guardando…' : 'Guardar'}
+        </button>
+      </div>
+    </form>
+  )
+}

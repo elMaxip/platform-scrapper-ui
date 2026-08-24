@@ -1,0 +1,18 @@
+# Fuera del contexto de build.
+#
+# node_modules above all: it is the biggest thing in the directory, it is
+# rebuilt inside the image from the lockfile anyway, and a host build of it may
+# contain binaries for the wrong platform entirely.
+node_modules
+dist
+.git
+.github
+.vscode
+.idea
+*.log
+.DS_Store
+Dockerfile
+.dockerignore
+docker-compose.yml
+CLAUDE.md
+README.md
