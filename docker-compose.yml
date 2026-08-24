@@ -1,0 +1,176 @@
+# Todo el sistema: el scraper, su interfaz, y la puerta para llegar de lejos.
+#
+#   cp .env.example .env      # y pega ahí tu credencial de Tailscale
+#   docker compose build
+#   docker compose up
+#   → http://localhost:8080                       (en esta máquina)
+#   → https://marketplace.<tu-tailnet>.ts.net     (desde cualquier lugar)
+#
+# `build:` and not `image:` on purpose: the images are not published yet, so
+# both services are built from source here. The monitor's source is the other
+# repository, one level up and across — the path below is that layout, and it
+# is the only thing to change if the two ever live somewhere else.
+#
+# ---------------------------------------------------------------------------
+# How the two halves talk to each other, which is the part that is easy to get
+# wrong
+# ---------------------------------------------------------------------------
+#
+# There are two different journeys to the monitor and they do not go the same
+# way:
+#
+#   the browser  →  ui:8080  (published as localhost:8080)  →  monitor:8467
+#   the ui       →  monitor:8467, over the compose network
+#
+# The browser never reaches the monitor directly, and must not: the app asks
+# for `/api` and `/ws` as *relative* paths (see `vite.config.ts` and the UI
+# Dockerfile), so every request goes to whatever served the page. nginx in the
+# ui container forwards them. That keeps the request same-origin, which is what
+# avoids CORS entirely rather than configuring around it.
+#
+# `monitor` is a hostname because Docker's own DNS resolves a service name on
+# the shared network to that container. It is *not* localhost: inside a
+# container localhost is that container, and inside the browser it is the host
+# machine — neither of them is the monitor.
+#
+# ---------------------------------------------------------------------------
+# Why the monitor's port is not published
+# ---------------------------------------------------------------------------
+#
+# It does not need to be. The only thing that talks to it is the ui container,
+# and that happens on the private network Compose creates. Publishing it would
+# put a web UI with no password on every interface of the host — see
+# AIMM_WEBUI_OPEN below. Uncomment the `ports` line if you want to reach the
+# monitor's API directly (curl, another client), and understand what you are
+# opening when you do.
+
+name: ai-marketplace-monitor
+
+services:
+  monitor:
+    build:
+      context: ../../Python/ai-marketplace-monitor
+      dockerfile: Dockerfile
+    environment:
+      # 0.0.0.0 because a server bound to loopback inside a container is
+      # reachable from that container and nothing else — not even from the
+      # container next to it.
+      AIMM_WEBUI_HOST: "0.0.0.0"
+      AIMM_WEBUI_PORT: "8467"
+      # And that bind address is what the monitor reads to decide whether a
+      # password is required, so binding 0.0.0.0 would otherwise make it refuse
+      # to start without credentials. This says: the port is private, keep the
+      # UI open. It is true *because* the port is not published above. If you
+      # publish it, or put this on a host others can reach, take this out and
+      # set FACEBOOK_USERNAME / FACEBOOK_PASSWORD instead.
+      AIMM_WEBUI_OPEN: "1"
+      # Passed through from the host's environment (or a .env file beside this
+      # one) rather than written here: they are credentials.
+      FACEBOOK_USERNAME: "${FACEBOOK_USERNAME:-}"
+      FACEBOOK_PASSWORD: "${FACEBOOK_PASSWORD:-}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+      TELEGRAM_TOKEN: "${TELEGRAM_TOKEN:-}"
+    volumes:
+      # Everything the monitor must not lose when the container is replaced:
+      # the config file, the listing store, the AI cache, and the browser
+      # profiles that keep it signed in. Without this a restart is a fresh
+      # install and a new login.
+      - monitor-data:/home/aimm/.ai-marketplace-monitor
+    # ports:
+    #   - "8467:8467"   # the monitor's API and the noVNC view, direct
+    # Chromium wants more shared memory than a container is given by default;
+    # 64 MB is where tabs start dying with "Target crashed" for no other
+    # reason. This is the documented fix for Playwright and Selenium alike.
+    shm_size: "1gb"
+    # `docker stop` sends SIGTERM, which the monitor now treats as Ctrl-C: it
+    # flushes the browser profile (the thing that keeps the session), sends the
+    # notification still in the queue, and closes every Chromium. That takes a
+    # moment, so give it one rather than killing it ten seconds in.
+    stop_grace_period: 45s
+    restart: unless-stopped
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      # Where nginx forwards /api, /ws and /vnc. A service name, resolved by
+      # Compose's DNS on the network below.
+      MONITOR_API: "http://monitor:8467"
+      NGINX_PORT: "8080"
+    ports:
+      - "${UI_PORT:-8080}:8080"
+    depends_on:
+      # Only that it has started. `condition: service_healthy` would be
+      # tempting and is wrong here: the UI is perfectly able to come up while
+      # the monitor is still opening its browser, and it says so on screen —
+      # "no se pudo contactar al monitor" is a state this app renders, not a
+      # crash. Waiting would just delay the page that explains the wait.
+      - monitor
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Reaching the interface from anywhere, without opening anything
+  # ---------------------------------------------------------------------------
+  #
+  # This joins your tailnet and serves the UI at
+  # https://${TS_HOSTNAME:-marketplace}.<your-tailnet>.ts.net — a real
+  # certificate, no port forwarding, no dynamic DNS, and nothing reachable from
+  # the open internet. Only devices signed in to your tailnet can get to it.
+  #
+  # It shares the *UI's* network namespace rather than the other way round, and
+  # that direction is deliberate — most examples on the internet do it the other
+  # way. Tested: with a bad credential the container kills its own tailscaled
+  # and restarts forever, and anything sharing *its* namespace loses the network
+  # with it. Pointing the UI at Tailscale therefore meant that a mistyped key,
+  # an expired one, or no internet at boot took the interface down **even on
+  # localhost**. Tailscale is meant to be an extra door, not a load-bearing
+  # wall, so it is the guest here: if it cannot connect, the only thing lost is
+  # the remote access.
+  #
+  # Sharing the namespace is also what makes the proxy target below
+  # 127.0.0.1:8080 — from in here, the UI is localhost.
+  #
+  # Userspace networking on purpose: no /dev/net/tun, no NET_ADMIN, no
+  # privileged flags. It is the same setup on this machine, on a Raspberry Pi
+  # and on a rented VM, which is the point of putting it in the compose file
+  # rather than on the host.
+  #
+  # First-run setup is in the README (an OAuth client and a tag, about five
+  # minutes, once). After that this is the whole of it: the state volume keeps
+  # the node identity, so restarts and moves reconnect on their own.
+  tailscale:
+    image: tailscale/tailscale:stable
+    # No `hostname:` — a container that borrows another's network namespace
+    # cannot set one. `TS_HOSTNAME` below is what names the node on the tailnet
+    # anyway, which is the name that ends up in the URL.
+    network_mode: "service:ui"
+    depends_on:
+      - ui
+    environment:
+      # An OAuth client secret rather than an auth key: auth keys expire after
+      # 90 days at most, and a monitor that stops being reachable three months
+      # after you set it up is worse than one that was never reachable.
+      TS_AUTHKEY: "${TS_AUTHKEY:?set TS_AUTHKEY in .env — see the README}"
+      TS_HOSTNAME: "${TS_HOSTNAME:-marketplace}"
+      TS_STATE_DIR: "/var/lib/tailscale"
+      TS_USERSPACE: "true"
+      # Turns the node into an HTTPS front door for the UI. `${TS_CERT_DOMAIN}`
+      # inside that file is filled in by tailscaled with this node's own name.
+      TS_SERVE_CONFIG: "/config/serve.json"
+      # An OAuth client can only authenticate a *tagged* node, so the tag has
+      # to be asked for here. It must match the one in your ACLs.
+      TS_EXTRA_ARGS: "--advertise-tags=${TS_TAG:-tag:aimm}"
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./docker/tailscale-serve.json:/config/serve.json:ro
+    restart: unless-stopped
+
+volumes:
+  monitor-data:
+  # The node's identity. Without it, every restart joins the tailnet as a
+  # *new* machine — a fresh name each time (marketplace-1, marketplace-2 …)
+  # and a pile of dead nodes in the admin console.
+  tailscale-state:
