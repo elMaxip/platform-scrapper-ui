@@ -49,5 +49,10 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # steps.meta.outputs.version is the bare semver ("1.2.3") the tag
+          # step above derived from the pushed "v1.2.3" — what the UI shows
+          # as its own version (see Dockerfile).
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

@@ -37,6 +37,7 @@ import {
   priceBandOf,
   queryOf,
 } from '../lib/scraperState'
+import { describeBackend, describeUi } from '../lib/version'
 import { ConfigViewer } from './ConfigViewer'
 import { LogConsole } from './LogConsole'
 import { MonitorBar } from './MonitorBar'
@@ -180,6 +181,54 @@ function ConfigSyncPanel({ state, onOpenSearches }: { state: ScraperState; onOpe
           </button>
         </div>
       )}
+    </section>
+  )
+}
+
+/**
+ * Qué build está corriendo, en las dos mitades.
+ *
+ * On this screen and near the top of it, because the moment this is read is a
+ * deployment: a tag was pushed, watchtower pulled something, and the only
+ * question is whether the containers in front of you are the new ones. That is
+ * not a settings question, and it was previously answerable only for the
+ * interface — one line in the footer of Ajustes — while the backend's version
+ * appeared nowhere at all.
+ *
+ * Two numbers and no verdict: the interface and the monitor are two images from
+ * two repositories with two tag histories, so "they differ" is not by itself a
+ * fault, and a warning that said otherwise would cry wolf on every release
+ * where only one of them changed.
+ */
+function VersionsPanel({ monitor }: { monitor: Monitor }) {
+  const ui = describeUi()
+  const backend = describeBackend(monitor.version)
+
+  return (
+    <section className="panel">
+      <h3 className="panel__title">Versión en ejecución</h3>
+      <p className="panel__text">
+        El tag de git con el que se construyó cada imagen. Es lo que hay que mirar después de
+        publicar una versión nueva: cuando el servidor se actualiza solo, estos son los números
+        que cambian. El monitor informa el suyo en cada consulta de estado, y también lo escribe
+        en el registro al arrancar.
+      </p>
+      <div className="facts facts--split">
+        <div className="fact">
+          <span className="fact__label">Interfaz</span>
+          <span className="fact__value">
+            <code>{ui.label}</code>
+          </span>
+          <span className="fact__hint">{ui.hint}</span>
+        </div>
+        <div className="fact">
+          <span className="fact__label">Backend (monitor)</span>
+          <span className="fact__value">
+            <code>{backend.label}</code>
+          </span>
+          <span className="fact__hint">{backend.hint}</span>
+        </div>
+      </div>
     </section>
   )
 }
@@ -513,6 +562,8 @@ export function StatusView({
       </header>
 
       <MonitorBar monitor={monitor} config={config} />
+
+      <VersionsPanel monitor={monitor} />
 
       {monitor.vncEnabled && <BrowserViewPanel />}
 

@@ -508,14 +508,32 @@ Tailscale llegan. Como vive en el compose y no en el sistema operativo, el día
 que muevas todo a un servidor en casa se levanta igual, sin volver a
 configurarlo.
 
-**No es un punto único de fallo.** El contenedor de Tailscale comparte la red
-del de la interfaz, no al revés — que es como suelen mostrarlo los ejemplos que
-circulan. Al revés está mal: cuando la credencial es inválida, el contenedor
-mata su propio `tailscaled` y reinicia en bucle, y todo lo que comparta _su_
-red se queda sin conexión. Con ese orden, una clave mal pegada dejaba la
-interfaz caída **incluso en localhost**. Como está ahora, si Tailscale no puede
-conectarse lo único que se pierde es el acceso remoto: `http://localhost:8080`
-sigue funcionando.
+**No es un punto único de fallo, y no comparte la red con nadie.** Es un
+contenedor más en la red de Compose, y su `serve.json` apunta a `http://ui:8080`
+— un nombre de servicio, no una dirección. Las dos mitades de eso son cicatriz.
+
+_No_ es la interfaz la que comparte la red de Tailscale, que es como suelen
+mostrarlo los ejemplos que circulan: cuando la credencial es inválida, el
+contenedor mata su propio `tailscaled` y reinicia en bucle, y todo lo que
+comparta _su_ red se queda sin conexión. Con ese orden, una clave mal pegada
+dejaba la interfaz caída **incluso en localhost**.
+
+Y tampoco al revés (`network_mode: service:ui`), que fue el arreglo de lo
+anterior y estaba roto por su cuenta: eso no se engancha al _servicio_ `ui`,
+se engancha al **contenedor** que el servicio tenga en ese momento, por su ID.
+Watchtower recrea `ui` en cada actualización —la suya, y también la del monitor,
+porque lo para por dependencia— y el contenedor nuevo tiene otro ID. Tailscale
+se quedaba apuntando a un espacio de red que ya no existía (`LinkChange: all
+links down`), sin red y sin recuperarse, y sin dar ningún error: no falló nada,
+simplemente le quitaron la tarjeta. El resultado era que **cada actualización
+automática mataba el acceso remoto**, se hubiera actualizado la imagen que se
+hubiera actualizado.
+
+Con el nombre de servicio, el DNS de Docker lo resuelve en cada conexión al
+contenedor que responda por `ui` en ese instante, así que recrear la interfaz
+—por watchtower, con `docker compose up -d ui`, o como sea— deja de ser un
+evento. Y si Tailscale no puede conectarse, lo único que se pierde sigue siendo
+el acceso remoto: `http://localhost:8080` funciona igual.
 
 #### Lo que hay que hacer una vez
 
@@ -603,7 +621,9 @@ para llegar a esa URL hay que estar en tu tailnet, que es una lista de
 dispositivos que tú autorizaste uno a uno.
 
 Eso deja de ser cierto si activas **Funnel**, que publica la misma URL en
-internet abierto. `docker/tailscale-serve.json` no lo activa. Si algún día lo
+internet abierto. El bloque `configs:` del final de `docker-compose.yml` —donde
+vive la configuración del `serve`— deja `AllowFunnel` vacío, o sea que no lo
+activa. Si algún día lo
 haces, quítale `AIMM_WEBUI_OPEN` al monitor y configúrale usuario y contraseña
 primero: quien llegue a esa página puede editar tu configuración, ver tus
 publicaciones y leer tus credenciales enmascaradas.
@@ -677,6 +697,8 @@ no como un fallo: es el monitor haciendo lo que le pediste.
 
 ### Qué más muestra
 
+- **Versión en ejecución** — el tag de git de cada imagen, la de la interfaz y
+  la del backend. Ver [Qué versión está corriendo](#qué-versión-está-corriendo).
 - **Estado general** — la fase (`Esperando configuración`, `Ejecutando`,
   `Actualizando publicaciones`, `Pausado`, `Error`…), desde cuándo está en ella,
   la última ejecución y cuántas búsquedas activas hay. Cero es una respuesta
@@ -698,6 +720,44 @@ no como un fallo: es el monitor haciendo lo que le pediste.
   scraper (ya resuelta), con resaltado y botón de copiar. Solo lectura: editar
   se hace en Búsquedas y Ajustes, que escriben claves concretas y validan contra
   el cargador real del monitor.
+
+### Qué versión está corriendo
+
+Estado → **Versión en ejecución** muestra dos números, y los dos son **el tag de
+git** con el que se construyó cada imagen:
+
+```text
+Interfaz          1.0.2      tag de git de la imagen
+Backend (monitor) 1.0.2      tag de git de la imagen
+```
+
+Es el número que hay que mirar después de publicar una versión: se empuja un tag
+`v1.0.3`, GitHub Actions construye y publica las imágenes, watchtower las baja y
+reinicia los contenedores, y aquí aparece `1.0.3`. Si sigue apareciendo el
+anterior, la actualización no llegó.
+
+Ninguna de las dos mitades lo deduce: una imagen no tiene un checkout de git al
+que preguntarle, así que el tag se congela en el momento de construirla y cada
+mitad lo lee de donde quedó.
+
+- **Interfaz** — `VITE_APP_VERSION`, incrustado en el bundle por Vite
+  (`Dockerfile` ← `.github/workflows/docker.yml`). También sale por la consola
+  del navegador al cargar la página, como `[VERSION] Interfaz 1.0.2 — …`.
+- **Backend** — `AIMM_VERSION`, la misma variable en la imagen del monitor. Se
+  informa en `/api/status` y el monitor la escribe en su registro al arrancar,
+  así que se ve en la consola de logs de esta misma pantalla:
+  `[VERSION] Backend (monitor) 1.0.2 — tag de git de la imagen · paquete 0.10.2`.
+
+Los dos números que ese renglón trae no son el mismo dato, y la diferencia es la
+razón de que la pantalla diga de dónde viene cada uno. **El tag es la versión
+publicada**; el «paquete» es lo que dice el `pyproject.toml` del monitor, que en
+este fork sigue el numerado de upstream (`0.10.x`) mientras sus propias
+_releases_ se etiquetan `v1.x`. Antes solo se mostraba el segundo, y por eso un
+contenedor recién actualizado seguía informando `0.10.2`.
+
+Cuando no hay tag —`pnpm dev`, o un `docker build` sin `--build-arg`— se dice
+así, en lugar de inventar uno: la interfaz muestra `dev` («compilación local») y
+el backend muestra el número del paquete, marcado como que no es el tag.
 
 ### Cómo se actualiza
 

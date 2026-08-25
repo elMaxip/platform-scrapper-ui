@@ -29,7 +29,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
-import type { MonitorStatus, RunState, ScrapingState } from '../api/config'
+import type { MonitorStatus, MonitorVersion, RunState, ScrapingState } from '../api/config'
 import { fetchStatus, forceRun, setPaused } from '../api/config'
 import type { AppliedChange, ConfigSync, PhaseState } from '../api/scraper'
 import { appliedSentence } from '../lib/scraperState'
@@ -108,6 +108,15 @@ export interface Monitor {
    */
   vncEnabled: boolean
   /**
+   * Which build of the monitor is answering, or null when it does not say.
+   *
+   * Rides the poll every screen already makes rather than getting an endpoint
+   * of its own, because the moment it is wanted is a restart: the container was
+   * just replaced and the question is whether the page in front of you is
+   * talking to the new one.
+   */
+  version: MonitorVersion | null
+  /**
    * The change the scraper most recently took up while running, or null.
    *
    * Separate from `configSync`, and the pair is the point: `current` says the
@@ -157,6 +166,7 @@ export function useMonitor(): Monitor {
   const [phase, setPhase] = useState<PhaseState | null>(null)
   const [configSync, setConfigSync] = useState<ConfigSync['status']>('unknown')
   const [vncEnabled, setVncEnabled] = useState(false)
+  const [version, setVersion] = useState<MonitorVersion | null>(null)
   const [applied, setApplied] = useState<AppliedChange | null>(null)
   const [appliedNotice, setAppliedNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -183,6 +193,7 @@ export function useMonitor(): Monitor {
       setPhase(status.phase ?? null)
       setConfigSync(status.config_sync?.status ?? 'unknown')
       setVncEnabled(status.vnc_enabled === true)
+      setVersion(status.version ?? null)
       const landed = status.config_sync?.applied ?? null
       setApplied(landed)
       // Said once per change, wherever the user happens to be looking: saving
@@ -325,6 +336,7 @@ export function useMonitor(): Monitor {
     phase,
     configSync,
     vncEnabled,
+    version,
     applied,
     appliedNotice,
     dismissApplied: () => setAppliedNotice(null),

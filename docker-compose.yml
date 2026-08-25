@@ -6,10 +6,10 @@
 #   → http://localhost:8080                       (en esta máquina)
 #   → https://marketplace.<tu-tailnet>.ts.net     (desde cualquier lugar)
 #
-# `build:` and not `image:` on purpose: the images are not published yet, so
-# both services are built from source here. The monitor's source is the other
-# repository, one level up and across — the path below is that layout, and it
-# is the only thing to change if the two ever live somewhere else.
+# Both services are `image:`, pulled from ghcr.io — watchtower (below) keeps
+# them current on its own. The commented-out `build:` block under `ui` is
+# what to uncomment for local source instead, the same layout `monitor`'s own
+# repo used before it got a published image too.
 #
 # ---------------------------------------------------------------------------
 # How the two halves talk to each other, which is the part that is easy to get
@@ -48,9 +48,12 @@ name: ai-marketplace-monitor
 
 services:
   monitor:
-    build:
-      context: ../../Python/ai-marketplace-monitor
-      dockerfile: Dockerfile
+    image: ghcr.io/elmaxip/marketplace-scrapper-latam:latest
+    labels:
+      # Same opt-in as `ui` below — now that this is pulled from ghcr too
+      # instead of built from source, watchtower needs the label to know
+      # it's a valid target.
+      com.centurylinklabs.watchtower.enable: "true"
     environment:
       # 0.0.0.0 because a server bound to loopback inside a container is
       # reachable from that container and nothing else — not even from the
@@ -92,9 +95,13 @@ services:
     restart: unless-stopped
 
   ui:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ghcr.io/elmaxip/platform-scrapper-ui:latest
+    labels:
+      # Opt-in flag for the watchtower service below — with
+      # WATCHTOWER_LABEL_ENABLE set, watchtower only touches containers
+      # carrying this label, so `monitor` (built from source, not pulled)
+      # and watchtower itself are never candidates for its own restart loop.
+      com.centurylinklabs.watchtower.enable: "true"
     environment:
       # Where nginx forwards /api, /ws and /vnc. A service name, resolved by
       # Compose's DNS on the network below.
@@ -109,6 +116,22 @@ services:
       # "no se pudo contactar al monitor" is a state this app renders, not a
       # crash. Waiting would just delay the page that explains the wait.
       - monitor
+    # Ten seconds, and it is a cap rather than a request: this image's stop
+    # signal is SIGQUIT, which is nginx's *graceful* shutdown -- it stops
+    # accepting connections and then waits for the open ones to finish. The log
+    # console holds a WebSocket open for as long as the page is on screen, so
+    # there is nothing to wait for and nginx waited out the whole timeout every
+    # time. Watchtower stops this container on every update, the monitor's
+    # included (it is linked), so those were thirty seconds of dark interface
+    # per release:
+    #
+    #     03:32:54  Stopping linked container  ui-1  signal=SIGQUIT timeout=30000
+    #     03:33:26  Stopping container     monitor-1
+    #
+    # Unlike the monitor above, cutting this short costs nothing: nginx is
+    # serving static files and proxying, and has nothing to flush. The browser
+    # reconnects the socket on its own.
+    stop_grace_period: 10s
     restart: unless-stopped
 
   # ---------------------------------------------------------------------------
@@ -120,18 +143,42 @@ services:
   # certificate, no port forwarding, no dynamic DNS, and nothing reachable from
   # the open internet. Only devices signed in to your tailnet can get to it.
   #
-  # It shares the *UI's* network namespace rather than the other way round, and
-  # that direction is deliberate — most examples on the internet do it the other
-  # way. Tested: with a bad credential the container kills its own tailscaled
-  # and restarts forever, and anything sharing *its* namespace loses the network
-  # with it. Pointing the UI at Tailscale therefore meant that a mistyped key,
-  # an expired one, or no internet at boot took the interface down **even on
-  # localhost**. Tailscale is meant to be an extra door, not a load-bearing
-  # wall, so it is the guest here: if it cannot connect, the only thing lost is
-  # the remote access.
+  # An ordinary service on the compose network, sharing no namespace with
+  # anything — and both halves of that are the result of a failure, one in each
+  # direction.
   #
-  # Sharing the namespace is also what makes the proxy target below
-  # 127.0.0.1:8080 — from in here, the UI is localhost.
+  # Not `network_mode: service:tailscale` on the *ui*, which is what most
+  # examples on the internet do: with a bad credential this container kills its
+  # own tailscaled and restarts for ever, and whatever shares *its* namespace
+  # loses the network with it. That way round, a mistyped key, an expired one,
+  # or no internet at boot took the interface down **even on localhost**.
+  # Tailscale is an extra door, not a load-bearing wall.
+  #
+  # And not `network_mode: service:ui` either, which was the fix for that and
+  # was itself broken — it is the reason this comment is longer than the
+  # service. `service:ui` does not attach to the *service*; it attaches to the
+  # container that service currently has, by ID, for the life of this container.
+  # Watchtower recreates `ui` on every update — directly when the UI's own image
+  # changes, and as a linked container when the monitor's does — and the new one
+  # has a new ID. Tailscale went on pointing at the old namespace, which no
+  # longer existed:
+  #
+  #     ui-1        Stopping linked container    id=43a8c48aef20
+  #     ui-1        Started new container    new_id=8bd48000ac0e
+  #     tailscale   LinkChange: all links down ... if eth0: removed
+  #     tailscale   health: Tailscale cannot connect: the network is down
+  #
+  # It never recovers and it never reports an error, because nothing failed:
+  # the container simply had its network taken away. Every automatic update
+  # therefore ended with the tailnet door dead and no way in from outside,
+  # whichever of the two images had actually been updated. Watchtower names it
+  # itself on the next pass — "Unable to resolve network container ...
+  # network_container=43a8c48…", the ui that is gone.
+  #
+  # On the compose network instead, the proxy target below is the service *name*
+  # and Docker's DNS resolves it, per connection, to whatever container answers
+  # to `ui` at that moment. Recreating the UI stops being an event here at all —
+  # by watchtower, by `docker compose up -d ui`, by anything.
   #
   # Userspace networking on purpose: no /dev/net/tun, no NET_ADMIN, no
   # privileged flags. It is the same setup on this machine, on a Raspberry Pi
@@ -143,11 +190,14 @@ services:
   # the node identity, so restarts and moves reconnect on their own.
   tailscale:
     image: tailscale/tailscale:stable
-    # No `hostname:` — a container that borrows another's network namespace
-    # cannot set one. `TS_HOSTNAME` below is what names the node on the tailnet
-    # anyway, which is the name that ends up in the URL.
-    network_mode: "service:ui"
+    # No `hostname:`: `TS_HOSTNAME` below is what names the node on the tailnet,
+    # and that is the name that ends up in the URL. A Docker hostname would only
+    # name it to Compose's own DNS, where nothing looks for it.
     depends_on:
+      # Only for the start order. Nothing here breaks if the UI is not up yet:
+      # the proxy target is resolved per connection, so tailscale can join the
+      # tailnet first and serve whatever answers on `ui` when the first request
+      # arrives — which is also why it survives the UI being replaced later.
       - ui
     environment:
       # An OAuth client secret rather than an auth key: auth keys expire after
@@ -157,15 +207,62 @@ services:
       TS_HOSTNAME: "${TS_HOSTNAME:-marketplace}"
       TS_STATE_DIR: "/var/lib/tailscale"
       TS_USERSPACE: "true"
-      # Turns the node into an HTTPS front door for the UI. `${TS_CERT_DOMAIN}`
-      # inside that file is filled in by tailscaled with this node's own name.
+      # Turns the node into a front door for the UI. The file itself is at the
+      # bottom of this compose file, under `configs:` — see the note there for
+      # why it is inlined instead of mounted from ./docker.
       TS_SERVE_CONFIG: "/config/serve.json"
       # An OAuth client can only authenticate a *tagged* node, so the tag has
       # to be asked for here. It must match the one in your ACLs.
       TS_EXTRA_ARGS: "--advertise-tags=${TS_TAG:-tag:aimm}"
     volumes:
       - tailscale-state:/var/lib/tailscale
-      - ./docker/tailscale-serve.json:/config/serve.json:ro
+    configs:
+      - source: tailscale-serve
+        target: /config/serve.json
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Self-update: pull-based, on purpose
+  # ---------------------------------------------------------------------------
+  #
+  # A push from CI (webhook, SSH) would need an inbound path to this host,
+  # and behind CGNAT there isn't one without punching a hole through
+  # Tailscale for the CI runner too — a bigger trust boundary (a GitHub
+  # Actions job with the ability to run commands here) to save a few minutes
+  # of latency. Polling avoids that entirely: this container only ever makes
+  # outbound calls to ghcr.io, the same as any other `docker pull`, so CGNAT
+  # is irrelevant to it.
+  #
+  # Only watches containers labeled `com.centurylinklabs.watchtower.enable`
+  # (see `monitor` and `ui` above). The label is what keeps `tailscale` and
+  # watchtower itself out of the candidate list — without it watchtower would
+  # eventually recreate itself mid-update.
+  #
+  # Needs the Docker socket to inspect image digests and recreate containers,
+  # which is effectively root on the host. Accepted here because this stack
+  # already trusts local Docker (the monitor account itself is a container),
+  # but it is the one thing that makes this service different from the
+  # others: nothing else in this file gets host-level reach.
+  # `nicholas-fedor/` and not `containrrr/`, which is where every guide still
+  # points: upstream stopped at 1.7.1 in 2023, and its Docker client asks for
+  # API version 1.25. Docker 29 refuses anything below 1.40, so that image
+  # answered every poll with "client version 1.25 is too old" and exited 1 —
+  # a container that looked like it was running (restart: unless-stopped kept
+  # bringing it back) while never having checked a single image. This fork is
+  # the maintained continuation: same flags, same label, same env vars, and it
+  # negotiates the API instead of pinning it.
+  watchtower:
+    image: ghcr.io/nicholas-fedor/watchtower:latest
+    environment:
+      WATCHTOWER_LABEL_ENABLE: "true"
+      # Checks the registry, in seconds. GHCR has no rate limit that a
+      # single-image check every 5 minutes gets anywhere near.
+      WATCHTOWER_POLL_INTERVAL: "300"
+      # Otherwise every update leaves the previous image layer behind and
+      # this quietly fills the disk over months of releases.
+      WATCHTOWER_CLEANUP: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped
 
 volumes:
@@ -174,3 +271,50 @@ volumes:
   # *new* machine — a fresh name each time (marketplace-1, marketplace-2 …)
   # and a pile of dead nodes in the admin console.
   tailscale-state:
+
+# ---------------------------------------------------------------------------
+# Tailscale's serve config, inline
+# ---------------------------------------------------------------------------
+#
+# This used to be `- ./docker/tailscale-serve.json:/config/serve.json:ro`, and
+# it cost an evening. Deploying this stack means copying two files to a box —
+# this one and `.env` — and a bind mount silently makes it three. When the
+# source path does not exist Docker does not fail: it *creates it as an empty
+# directory*, so tailscaled came up and died on `read /config/serve.json: is a
+# directory`, which reads like a Tailscale problem and is not one. Inline, the
+# file cannot go missing.
+#
+# `$$` is not a typo. Compose interpolates `${...}` in this file, so a single
+# `$` would make it substitute TS_CERT_DOMAIN here — from the host env, where
+# it does not exist — and write an empty hostname into the config. Escaping it
+# passes the literal through to tailscaled, which is what fills it in with this
+# node's own name.
+#
+# Port 80 alongside 443 is deliberate. Serving only HTTPS looks tidier, but
+# typing `marketplace` in a phone browser tries http:// first, gets a refused
+# connection, and shows "cannot connect" — indistinguishable from not being on
+# the tailnet at all. The traffic rides WireGuard either way, so plain HTTP in
+# here is encrypted on the wire regardless; what port 80 buys is that the
+# obvious thing to type works.
+configs:
+  tailscale-serve:
+    content: |
+      {
+        "TCP": {
+          "80": { "HTTP": true },
+          "443": { "HTTPS": true }
+        },
+        "Web": {
+          "$${TS_CERT_DOMAIN}:80": {
+            "Handlers": {
+              "/": { "Proxy": "http://ui:8080" }
+            }
+          },
+          "$${TS_CERT_DOMAIN}:443": {
+            "Handlers": {
+              "/": { "Proxy": "http://ui:8080" }
+            }
+          }
+        },
+        "AllowFunnel": {}
+      }
