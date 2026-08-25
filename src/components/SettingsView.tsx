@@ -537,6 +537,11 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
           }
         />
       </section>
+
+      {/* La versión ya no se muestra aquí: está en Estado → "Versión en
+          ejecución", junto a la del backend. Media respuesta ("Interfaz
+          v1.0.2", y del monitor nada) en la pantalla donde nadie va a
+          comprobar un despliegue era peor que ninguna. */}
     </>
   )
 }

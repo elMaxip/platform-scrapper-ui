@@ -70,6 +70,25 @@ export interface MonitorStatus {
    */
   config_sync: ConfigSync
   vnc_enabled: boolean
+  /**
+   * Which build of the monitor is answering.
+   *
+   * Absent on a monitor older than this field — an image built before it was
+   * added answers the same poll without it, and that is a fact worth showing
+   * rather than papering over. See `lib/version.ts`.
+   */
+  version?: MonitorVersion
+}
+
+/** The monitor's own version, and how much the number is worth. */
+export interface MonitorVersion {
+  value: string
+  /**
+   * `tag` is the git tag the image was built from — the released version.
+   * `package` is what the installed package metadata says, which in this fork
+   * still tracks upstream and is therefore *not* the released version.
+   */
+  source: 'tag' | 'package'
 }
 
 export interface PauseState {

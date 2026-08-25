@@ -39,6 +39,14 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
+# The git tag that triggered this build, passed in by CI (see
+# .github/workflows/docker.yml). `VITE_` is the prefix Vite embeds into the
+# client bundle at build time — anything without it stays server-only and
+# would just be missing from `import.meta.env`. Defaults to "dev" so a local
+# `docker build` without --build-arg still produces something to show.
+ARG APP_VERSION=dev
+ENV VITE_APP_VERSION=$APP_VERSION
+
 # `pnpm build` is `tsc -b && vite build`: the type check is part of it on
 # purpose, so an image cannot be produced from source that does not compile.
 RUN pnpm build
