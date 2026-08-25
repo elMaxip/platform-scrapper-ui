@@ -10,6 +10,10 @@
 # them current on its own. The commented-out `build:` block under `ui` is
 # what to uncomment for local source instead, the same layout `monitor`'s own
 # repo used before it got a published image too.
+# Both services are `image:`, pulled from ghcr.io — watchtower (below) keeps
+# them current on its own. The commented-out `build:` block under `ui` is
+# what to uncomment for local source instead, the same layout `monitor`'s own
+# repo used before it got a published image too.
 #
 # ---------------------------------------------------------------------------
 # How the two halves talk to each other, which is the part that is easy to get
@@ -48,6 +52,12 @@ name: ai-marketplace-monitor
 
 services:
   monitor:
+    image: ghcr.io/elmaxip/marketplace-scrapper-latam:latest
+    labels:
+      # Same opt-in as `ui` below — now that this is pulled from ghcr too
+      # instead of built from source, watchtower needs the label to know
+      # it's a valid target.
+      com.centurylinklabs.watchtower.enable: "true"
     image: ghcr.io/elmaxip/marketplace-scrapper-latam:latest
     labels:
       # Same opt-in as `ui` below — now that this is pulled from ghcr too
@@ -95,6 +105,13 @@ services:
     restart: unless-stopped
 
   ui:
+    image: ghcr.io/elmaxip/platform-scrapper-ui:latest
+    labels:
+      # Opt-in flag for the watchtower service below — with
+      # WATCHTOWER_LABEL_ENABLE set, watchtower only touches containers
+      # carrying this label, so `monitor` (built from source, not pulled)
+      # and watchtower itself are never candidates for its own restart loop.
+      com.centurylinklabs.watchtower.enable: "true"
     image: ghcr.io/elmaxip/platform-scrapper-ui:latest
     labels:
       # Opt-in flag for the watchtower service below — with
@@ -210,12 +227,62 @@ services:
       # Turns the node into a front door for the UI. The file itself is at the
       # bottom of this compose file, under `configs:` — see the note there for
       # why it is inlined instead of mounted from ./docker.
+      # Turns the node into a front door for the UI. The file itself is at the
+      # bottom of this compose file, under `configs:` — see the note there for
+      # why it is inlined instead of mounted from ./docker.
       TS_SERVE_CONFIG: "/config/serve.json"
       # An OAuth client can only authenticate a *tagged* node, so the tag has
       # to be asked for here. It must match the one in your ACLs.
       TS_EXTRA_ARGS: "--advertise-tags=${TS_TAG:-tag:aimm}"
     volumes:
       - tailscale-state:/var/lib/tailscale
+    configs:
+      - source: tailscale-serve
+        target: /config/serve.json
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Self-update: pull-based, on purpose
+  # ---------------------------------------------------------------------------
+  #
+  # A push from CI (webhook, SSH) would need an inbound path to this host,
+  # and behind CGNAT there isn't one without punching a hole through
+  # Tailscale for the CI runner too — a bigger trust boundary (a GitHub
+  # Actions job with the ability to run commands here) to save a few minutes
+  # of latency. Polling avoids that entirely: this container only ever makes
+  # outbound calls to ghcr.io, the same as any other `docker pull`, so CGNAT
+  # is irrelevant to it.
+  #
+  # Only watches containers labeled `com.centurylinklabs.watchtower.enable`
+  # (see `monitor` and `ui` above). The label is what keeps `tailscale` and
+  # watchtower itself out of the candidate list — without it watchtower would
+  # eventually recreate itself mid-update.
+  #
+  # Needs the Docker socket to inspect image digests and recreate containers,
+  # which is effectively root on the host. Accepted here because this stack
+  # already trusts local Docker (the monitor account itself is a container),
+  # but it is the one thing that makes this service different from the
+  # others: nothing else in this file gets host-level reach.
+  # `nicholas-fedor/` and not `containrrr/`, which is where every guide still
+  # points: upstream stopped at 1.7.1 in 2023, and its Docker client asks for
+  # API version 1.25. Docker 29 refuses anything below 1.40, so that image
+  # answered every poll with "client version 1.25 is too old" and exited 1 —
+  # a container that looked like it was running (restart: unless-stopped kept
+  # bringing it back) while never having checked a single image. This fork is
+  # the maintained continuation: same flags, same label, same env vars, and it
+  # negotiates the API instead of pinning it.
+  watchtower:
+    image: ghcr.io/nicholas-fedor/watchtower:latest
+    environment:
+      WATCHTOWER_LABEL_ENABLE: "true"
+      # Checks the registry, in seconds. GHCR has no rate limit that a
+      # single-image check every 5 minutes gets anywhere near.
+      WATCHTOWER_POLL_INTERVAL: "300"
+      # Otherwise every update leaves the previous image layer behind and
+      # this quietly fills the disk over months of releases.
+      WATCHTOWER_CLEANUP: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     configs:
       - source: tailscale-serve
         target: /config/serve.json
