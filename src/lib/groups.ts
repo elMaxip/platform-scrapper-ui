@@ -21,16 +21,33 @@
 import type { Listing } from './normalize'
 import { foldText } from './normalize'
 import type { Source } from './sources'
+import { TRACKED_PLATFORM } from './trackers'
 
 /** Bucket for listings whose record carries no search item at all. */
 export const UNGROUPED_ID = '__sin-item__'
 const UNGROUPED_NAME = 'Sin ítem de búsqueda'
+
+/**
+ * Qué representa una tarjeta, que es lo que decide qué pasa al abrirla.
+ *
+ * - `search`: las publicaciones que encontró una búsqueda. Abrirla muestra el
+ *   grupo, que es de lo que trata: son muchas y compiten entre ellas.
+ * - `trackerGroup`: varios seguimientos que el usuario juntó bajo un nombre.
+ *   También es un grupo, y por el mismo motivo.
+ * - `tracker`: un seguimiento solo. **No es un grupo de uno**: es una
+ *   publicación concreta que alguien decidió mirar, y abrirla tiene que llevar
+ *   a esa publicación. Tratarla como grupo obligaba a un click de más para
+ *   llegar a la única cosa que había dentro.
+ */
+export type GroupKind = 'search' | 'trackerGroup' | 'tracker'
 
 export interface Group {
   /** Stable id used in the URL. */
   id: string
   /** The search item as configured, shown as the product name. */
   name: string
+  /** Qué representa la tarjeta. Ver `GroupKind`. */
+  kind: GroupKind
   /** Listings that passed the search's own filters. Every number below is these. */
   listings: Listing[]
   /**
@@ -105,7 +122,7 @@ export function byPriceThenRecency(a: Listing, b: Listing): number {
   return b.lastSeenMs - a.lastSeenMs
 }
 
-function summarize(id: string, name: string, everything: Listing[]): Group {
+function summarize(id: string, name: string, kind: GroupKind, everything: Listing[]): Group {
   const ordered = [...everything].sort(byPriceThenRecency)
   // The split that the rest of this function depends on: a rejected listing
   // contributes to no total, no average and no minimum.
@@ -124,6 +141,7 @@ function summarize(id: string, name: string, everything: Listing[]): Group {
   return {
     id,
     name,
+    kind,
     listings: kept,
     rejected,
     count: kept.length,
@@ -157,22 +175,44 @@ export function allListings(group: Group): Listing[] {
   return [...group.listings, ...group.rejected]
 }
 
-/** Group the feed by search item, biggest group first. */
-export function buildGroups(listings: Listing[]): Group[] {
-  const buckets = new Map<string, { name: string; listings: Listing[] }>()
+/**
+ * Group the feed by search item, biggest group first.
+ *
+ * `trackerGroups` says which group each tracker was put in, and is the only
+ * thing here that the listings themselves cannot answer: the scraper stamps a
+ * tracked listing with the tracker's own name, because as far as it is
+ * concerned that *is* the search behind it. The grouping is a decision the user
+ * made in the config, so it arrives from the config.
+ *
+ * A tracker that is in no group keeps its own name as the bucket, exactly as
+ * before — what changes is the `kind`, and so what opening the card does.
+ */
+export function buildGroups(
+  listings: Listing[],
+  trackerGroups: Map<string, string> = new Map(),
+): Group[] {
+  const buckets = new Map<string, { name: string; kind: GroupKind; listings: Listing[] }>()
 
   for (const listing of listings) {
-    const id = foldText(listing.item) || UNGROUPED_ID
+    const tracked = listing.source.id === TRACKED_PLATFORM
+    const group = tracked ? trackerGroups.get(listing.item) : undefined
+    const name = group || listing.item
+    const kind: GroupKind = !tracked ? 'search' : group ? 'trackerGroup' : 'tracker'
+    const id = foldText(name) || UNGROUPED_ID
     const bucket = buckets.get(id)
     if (bucket) {
       bucket.listings.push(listing)
+      // Dos cosas distintas bajo un mismo nombre no deberían existir — el
+      // backend lo rechaza al guardar — pero si un archivo viejo las tiene, la
+      // tarjeta se comporta como grupo: es lo único que puede mostrar las dos.
+      if (bucket.kind !== kind) bucket.kind = tracked ? 'trackerGroup' : 'search'
     } else {
-      buckets.set(id, { name: listing.item || UNGROUPED_NAME, listings: [listing] })
+      buckets.set(id, { name: name || UNGROUPED_NAME, kind, listings: [listing] })
     }
   }
 
   return [...buckets]
-    .map(([id, bucket]) => summarize(id, bucket.name, bucket.listings))
+    .map(([id, bucket]) => summarize(id, bucket.name, bucket.kind, bucket.listings))
     // A group whose listings were all rejected still exists and still shows: a
     // filter written too broadly must be visible, not silently empty the screen.
     .sort(

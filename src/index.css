@@ -414,6 +414,46 @@ a {
   font-size: 12px;
 }
 
+/* -------------------------------------------------------------- filter bar */
+
+/* Separa búsquedas, grupos de seguimientos y seguimientos sueltos. Botones y
+   no un <select>: son cuatro opciones, se ven todas de una vez y cada una
+   lleva su conteo, que es la mitad de para qué sirve la barra. */
+.filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.filterbar__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-dim);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.filterbar__btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.filterbar__btn--on {
+  color: var(--text);
+  background: var(--surface-3);
+  border-color: var(--accent);
+}
+
+.filterbar__count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.65;
+}
+
 /* ------------------------------------------------------------------ cards */
 
 .grid {
@@ -1229,6 +1269,114 @@ code {
   font-size: 11.5px;
 }
 
+/* El editor del texto de un aviso. */
+.template-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Las variables que existen. Es el único lugar donde alguien se entera de que
+   {discount_percent} está disponible, así que se lee como lista y no como
+   párrafo: dos columnas, el nombre y qué guarda. */
+.variable-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 10px;
+  align-items: baseline;
+  font-size: 12.5px;
+}
+.variable-list li {
+  display: contents;
+}
+.variable-list__insert {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  padding: 2px 6px;
+  color: var(--text);
+  background: var(--surface-2, rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  text-align: left;
+}
+.variable-list__insert:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.variable-list__what {
+  color: var(--text-dim);
+}
+
+.template-editor__problem {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--danger);
+}
+
+/* Cerrada por defecto: la vista previa contesta una pregunta que solo se hace
+   cuando ya hay algo escrito. */
+.template-editor__preview {
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+.template-editor__preview summary {
+  cursor: pointer;
+  color: var(--text-dim);
+}
+.template-editor__preview pre {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-2, rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  line-height: 1.55;
+}
+
+/* Las formas que acepta el campo de patrones de precio, una por fila.
+   Dos columnas porque lo que se compara son dos cosas: lo que se escribe y lo
+   que excluye. Con grilla y `span` en vez de `<table>`: esto vive dentro del
+   `<p>` del hint, donde una tabla es HTML inválido. */
+.pattern-help {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  align-items: baseline;
+  margin-top: 6px;
+}
+.pattern-help__row {
+  display: contents;
+}
+.pattern-help code {
+  white-space: nowrap;
+}
+
+/* Lo que excluye de verdad lo escrito ahora mismo. `4>` y `4*>` se escriben
+   casi igual y excluyen cosas distintas; sin este renglón el error se descubre
+   semanas después, cuando falte una publicación que nadie buscó. */
+.pattern-readback {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+.pattern-readback code {
+  padding: 1px 5px;
+  font-size: 11.5px;
+}
+.pattern-readback__bad {
+  color: var(--danger);
+}
+
 .input--block,
 .select--block {
   width: 100%;
@@ -1338,6 +1486,34 @@ code {
 }
 .checkbox input {
   accent-color: var(--accent);
+}
+
+/* Una casilla cuya etiqueta trae su propia explicación debajo.
+   Bloque y alineado arriba, no centrado: con dos o tres líneas de texto, un
+   centrado deja la casilla flotando a media altura, lejos de la frase que
+   activa. */
+.checkbox--described {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+.checkbox--described:last-child {
+  margin-bottom: 0;
+}
+.checkbox--described input {
+  margin-top: 2px;
+  flex: none;
+}
+.checkbox--described span {
+  display: block;
+  color: var(--text);
+}
+.checkbox--described small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-dim);
 }
 
 /* Un grupo de opciones excluyentes. Stacked rather than in a row: the labels
@@ -2048,6 +2224,12 @@ code {
   list-style: none;
 }
 
+.runcard__empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
 .runrow {
   padding: 10px 12px;
   background: var(--surface);
@@ -2316,4 +2498,54 @@ code {
    beside "Pausar", "Establecer como siguiente" beside nothing at all. */
 .btn--ghost {
   background: transparent;
+}
+
+/* Lo que el extractor encontró en una página, campo por campo.
+   Tabla y no lista porque son tres columnas que se leen juntas: qué es, qué
+   dice, y de dónde salió. La tercera es la que decide si vale la pena crear el
+   seguimiento sin mirar más, así que va al lado y no en una nota al pie. */
+.findings__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.findings__table th,
+.findings__table td {
+  padding: 6px 10px 6px 0;
+  text-align: left;
+  vertical-align: baseline;
+}
+.findings__table th {
+  width: 1%;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.findings__value {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* La procedencia, y con ella cuánto creerle. JSON-LD es la tienda diciéndolo;
+   una heurística es una adivinanza que suele acertar. El color es la única
+   parte de esta pantalla que se lee de una. */
+.findings__source {
+  display: inline-block;
+  padding: 1px 7px;
+  font-size: 11.5px;
+  border-radius: 999px;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+.findings__source--alta {
+  color: var(--ok, #4ade80);
+  border-color: color-mix(in srgb, var(--ok, #4ade80) 40%, transparent);
+}
+.findings__source--media {
+  color: var(--text-muted);
+}
+.findings__source--baja {
+  color: var(--warn, #fbbf24);
+  border-color: color-mix(in srgb, var(--warn, #fbbf24) 40%, transparent);
 }

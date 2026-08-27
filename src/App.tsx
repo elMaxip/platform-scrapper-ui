@@ -18,6 +18,7 @@ import type { Listing } from './lib/normalize'
 import { foldText } from './lib/normalize'
 import { formatListingCount, formatRelative } from './lib/format'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import type { GroupFilter } from './components/GroupsView'
 import { GroupsView } from './components/GroupsView'
 import { GroupView } from './components/GroupView'
 import { ListingDetail } from './components/ListingDetail'
@@ -32,8 +33,12 @@ type Pending =
   | { kind: 'listing'; listing: Listing }
 
 function App() {
-  const { listings, groups, status, error, progress, lastSync, refresh, remove } = useListings()
   const config = useConfig()
+  // El config primero: la agrupación de los seguimientos sale de él, y es lo
+  // único de la agrupación que las publicaciones no contestan solas.
+  const { listings, groups, status, error, progress, lastSync, refresh, remove } = useListings(
+    config.trackerGroups,
+  )
   const monitor = useMonitor()
   const { route, navigate } = useRoute()
   // The log socket runs only while its screen is open: it is a live connection
@@ -47,7 +52,32 @@ function App() {
   // it afterwards so its answer replaces the optimistic one straight away.
   const controls = useSearchControls(scraper.state?.scraping ?? null, scraper.refresh)
 
+  /**
+   * Abrir una tarjeta.
+   *
+   * Un seguimiento solo no es un grupo de uno: es una publicación concreta que
+   * alguien decidió mirar, así que la tarjeta lleva a su ficha. La ruta
+   * `#/grupo/<id>/<publicación>` ya existía; lo único nuevo es quién la usa.
+   * Un seguimiento recién creado, cuya página el monitor todavía no leyó, no
+   * tiene ficha a la que ir y cae en la vista de grupo — que dirá que está
+   * vacía, en vez de dejar la pantalla en una ruta rota.
+   */
+  function openGroup(target: Group) {
+    if (target.kind === 'tracker') {
+      const only = allListings(target)[0]
+      if (only) {
+        navigate({ view: 'listing', groupId: target.id, listingKey: only.key })
+        return
+      }
+    }
+    navigate({ view: 'group', groupId: target.id })
+  }
+
   const [query, setQuery] = useState('')
+  // Junto a la búsqueda de texto y no en la ruta: es cómo se está mirando la
+  // lista, no qué se está mirando, y un enlace compartido a "#/" tiene que
+  // abrir la pantalla completa.
+  const [filter, setFilter] = useState<GroupFilter>(null)
   const [pending, setPending] = useState<Pending | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -233,7 +263,11 @@ function App() {
             resultsCountFor={(name) =>
               groups.find((candidate) => candidate.id === foldText(name))?.count ?? 0
             }
-            onOpenResults={(name) => navigate({ view: 'group', groupId: foldText(name) })}
+            onOpenResults={(name) => {
+              const target = groups.find((candidate) => candidate.id === foldText(name))
+              if (target) openGroup(target)
+              else navigate({ view: 'group', groupId: foldText(name) })
+            }}
             onOpenSettings={() => navigate({ view: 'settings' })}
           />
         ) : status === 'error' && error ? (
@@ -250,9 +284,11 @@ function App() {
             groups={groups}
             targets={config.targets}
             query={query}
+            filter={filter}
+            onFilter={setFilter}
             onOpen={(target) => {
               setQuery('')
-              navigate({ view: 'group', groupId: target.id })
+              openGroup(target)
             }}
             onDelete={(target) => setPending({ kind: 'group', group: target })}
             onClearQuery={() => setQuery('')}

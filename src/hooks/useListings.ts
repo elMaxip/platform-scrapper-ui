@@ -31,7 +31,13 @@ export interface ListingsState {
   remove: (keys: string[]) => Promise<number>
 }
 
-export function useListings(): ListingsState {
+/**
+ * @param trackerGroups Qué seguimiento pertenece a qué grupo, leído del
+ *   config. Es lo único de la agrupación que las publicaciones no pueden
+ *   contestar solas: el scraper sella una página seguida con el nombre del
+ *   seguimiento, porque para él ese *es* el ítem detrás.
+ */
+export function useListings(trackerGroups?: Map<string, string>): ListingsState {
   const [records, setRecords] = useState<Map<string, ListingRecord>>(() => new Map())
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [error, setError] = useState<ApiError | null>(null)
@@ -117,7 +123,7 @@ export function useListings(): ListingsState {
     () => [...records.values()].map(buildListing),
     [records],
   )
-  const groups = useMemo(() => buildGroups(listings), [listings])
+  const groups = useMemo(() => buildGroups(listings, trackerGroups), [listings, trackerGroups])
 
   return { listings, groups, status, error, progress, lastSync, refresh: load, remove }
 }
