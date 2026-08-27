@@ -27,6 +27,8 @@ import {
   regionContent,
   regionUsage,
   removeItemContent,
+  removeTrackerContent,
+  trackerContent,
   removeSectionContent,
   scheduleContent,
   updatesContent,
@@ -38,6 +40,8 @@ import type { ReviewDraft } from '../lib/reviewSchedule'
 import type { ScheduleDraft } from '../lib/schedule'
 import type { SearchDraft } from '../lib/searchConfig'
 import type { TargetMap } from '../lib/targets'
+import type { TrackerDraft } from '../lib/trackers'
+import { trackerGroups } from '../lib/trackers'
 import { readTargets } from '../lib/targets'
 import type { UpdatesDraft } from '../lib/updates'
 import type { UserDraft } from '../lib/users'
@@ -59,6 +63,14 @@ export interface ConfigState extends ConfigModel {
    * config file, and this is the only place that holds it.
    */
   targets: TargetMap
+  /**
+   * De qué grupo es cada seguimiento, por nombre de sección.
+   *
+   * Sale de acá y no de las publicaciones porque es una decisión que el usuario
+   * tomó en el archivo: el scraper sella una página seguida con el nombre del
+   * seguimiento, que para él es el ítem detrás de ella.
+   */
+  trackerGroups: Map<string, string>
   status: 'loading' | 'ready' | 'error'
   error: ApiError | null
   reload: () => Promise<void>
@@ -70,6 +82,9 @@ export interface ConfigState extends ConfigModel {
   draftFor: (name: string | null) => SearchDraft
   saveItem: (draft: SearchDraft, originalName: string | null) => Promise<SaveOutcome>
   deleteItem: (name: string) => Promise<SaveOutcome>
+  /** Una página de producto seguida por dirección. Ver `lib/trackers.ts`. */
+  saveTracker: (draft: TrackerDraft, originalName: string | null) => Promise<SaveOutcome>
+  deleteTracker: (name: string) => Promise<SaveOutcome>
   saveSchedule: (draft: ScheduleDraft) => Promise<SaveOutcome>
   /** How and when stored listings are re-checked: one setting for the whole system. */
   saveUpdates: (draft: UpdatesDraft, review: ReviewDraft) => Promise<SaveOutcome>
@@ -180,6 +195,17 @@ export function useConfig(): ConfigState {
     [model, commit],
   )
 
+  const saveTracker = useCallback(
+    (draft: TrackerDraft, originalName: string | null) =>
+      commit(trackerContent(model, draft, originalName)),
+    [model, commit],
+  )
+
+  const deleteTracker = useCallback(
+    (name: string) => commit(removeTrackerContent(model, name)),
+    [model, commit],
+  )
+
   const saveSchedule = useCallback(
     (draft: ScheduleDraft) => commit(scheduleContent(model, draft)),
     [model, commit],
@@ -273,16 +299,20 @@ export function useConfig(): ConfigState {
   const migrateLegacy = useCallback(() => commit(migrationContent(model)), [model, commit])
 
   const targets = useMemo(() => readTargets(model), [model])
+  const groups = useMemo(() => trackerGroups(model.trackers), [model.trackers])
 
   return {
     ...model,
     targets,
+    trackerGroups: groups,
     status,
     error,
     reload: load,
     draftFor: useCallback((name: string | null) => draftFor(model, name), [model]),
     saveItem,
     deleteItem,
+    saveTracker,
+    deleteTracker,
     saveSchedule,
     saveUpdates,
     saveParallelMarketplaces,

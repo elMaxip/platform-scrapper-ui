@@ -5,7 +5,7 @@
 // options that take one or two values, where the second applies to every search
 // after the first (date_listed, delivery_method, availability, rating).
 
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Choice, CityRow } from '../lib/searchConfig'
 
@@ -51,6 +51,47 @@ export function TextInput({
       disabled={disabled}
       onChange={(event) => onChange(event.target.value)}
     />
+  )
+}
+
+interface ComboboxProps {
+  value: string
+  onChange: (value: string) => void
+  /** What to suggest. Suggestions, not choices: anything typed is accepted. */
+  options: string[]
+  placeholder?: string
+}
+
+/**
+ * A text field that suggests what already exists but takes anything.
+ *
+ * A `<select>` would be wrong -- it cannot express "a name nobody has used
+ * yet", which is exactly how the first group gets created -- and a real
+ * combobox is a dependency plus a keyboard-navigation surface to get right.
+ * `<datalist>` is the browser's own answer to this and costs nothing: it
+ * filters as you type, it is reachable by keyboard, and the field underneath is
+ * a plain input, so typing a new name is not a special case.
+ */
+export function Combobox({ value, onChange, options, placeholder }: ComboboxProps) {
+  const listId = useId()
+  return (
+    <>
+      <input
+        className="input input--block"
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        list={options.length ? listId : undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {options.length > 0 && (
+        <datalist id={listId}>
+          {options.map((option) => (
+            <option key={option} value={option} />
+          ))}
+        </datalist>
+      )}
+    </>
   )
 }
 

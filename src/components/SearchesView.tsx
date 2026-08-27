@@ -11,10 +11,13 @@ import type { Monitor } from '../hooks/useMonitor'
 import { specOf } from '../lib/platforms'
 import { DEFAULT_INTERVAL, DEFAULT_MAX_INTERVAL, scheduleSummary } from '../lib/schedule'
 import type { SearchDraft } from '../lib/searchConfig'
+import type { TrackerDraft } from '../lib/trackers'
+import { trackerGroupNames, trackerSummary } from '../lib/trackers'
 import { ConfirmDialog } from './ConfirmDialog'
 import { MonitorBar } from './MonitorBar'
 import { SearchCard } from './SearchCard'
 import { SearchForm } from './SearchForm'
+import { TrackerForm } from './TrackerForm'
 import { EmptyState, ErrorState, SkeletonGrid } from './ui'
 
 interface SearchesViewProps {
@@ -35,6 +38,9 @@ export function SearchesView({
 }: SearchesViewProps) {
   /** The search being edited: its name, or null for a new one. */
   const [editing, setEditing] = useState<{ name: string | null } | null>(null)
+  /** El seguimiento que se está editando o creando. Ver `lib/trackers.ts`. */
+  const [tracking, setTracking] = useState<{ name: string | null } | null>(null)
+  const [pendingUntrack, setPendingUntrack] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
@@ -59,6 +65,36 @@ export function SearchesView({
     } else {
       setSaveError(result.error ?? 'No se pudo guardar.')
     }
+  }
+
+  async function submitTracker(draft: TrackerDraft) {
+    if (!tracking) return
+    setSaving(true)
+    setSaveError(null)
+    const result = await config.saveTracker(draft, tracking.name)
+    setSaving(false)
+    if (result.ok) {
+      setTracking(null)
+      setNotice(
+        `Seguimiento “${draft.name}” guardado. El monitor lee la página en cuanto recargue ` +
+          `la configuración y desde ahí la revisa como a cualquier otra publicación.`,
+      )
+    } else {
+      setSaveError(result.error ?? 'No se pudo guardar.')
+    }
+  }
+
+  async function confirmUntrack() {
+    if (!pendingUntrack) return
+    setSaving(true)
+    const result = await config.deleteTracker(pendingUntrack)
+    setSaving(false)
+    setPendingUntrack(null)
+    setNotice(
+      result.ok
+        ? `Se dejó de seguir “${pendingUntrack}”.`
+        : result.error ?? 'No se pudo eliminar.',
+    )
   }
 
   async function confirmDelete() {
@@ -113,6 +149,42 @@ export function SearchesView({
     )
   }
 
+  if (tracking) {
+    const existing = tracking.name
+      ? config.trackers.find((entry) => entry.name === tracking.name) ?? null
+      : null
+    return (
+      <>
+        <header className="page-head">
+          <h2 className="page-head__title">
+            {tracking.name ? `Editar “${tracking.name}”` : 'Nuevo seguimiento'}
+          </h2>
+          <p className="page-head__sub">
+            Una página de producto, en cualquier tienda — también en una que el monitor no
+            conoce. Se lee una vez al crearla y de ahí en adelante la revisa el mismo ciclo que
+            revisa todo lo demás.
+          </p>
+        </header>
+        <TrackerForm
+          initial={existing}
+          taken={[
+            ...config.items.map((group) => group.name),
+            ...config.trackers.map((entry) => entry.name),
+          ]}
+          groups={trackerGroupNames(config.trackers)}
+          users={config.users.map((user) => user.name)}
+          saving={saving}
+          error={saveError}
+          onSubmit={(draft) => void submitTracker(draft)}
+          onCancel={() => {
+            setTracking(null)
+            setSaveError(null)
+          }}
+        />
+      </>
+    )
+  }
+
   const schedule = config.schedule
     ? scheduleSummary(config.schedule)
     : `cada ${DEFAULT_INTERVAL} – ${DEFAULT_MAX_INTERVAL} (por defecto)`
@@ -158,6 +230,12 @@ export function SearchesView({
           </div>
         </div>
         <div className="summary__actions">
+          {/* A la izquierda de "Nueva búsqueda", y secundario: seguir una
+              página concreta es lo que se hace cuando una búsqueda no alcanza,
+              no lo primero que alguien viene a hacer. */}
+          <button type="button" className="btn" onClick={() => setTracking({ name: null })}>
+            Nuevo seguimiento
+          </button>
           <button
             type="button"
             className="btn btn--primary"
@@ -196,6 +274,65 @@ export function SearchesView({
             />
           ))}
         </div>
+      )}
+
+      {config.trackers.length > 0 && (
+        <>
+          <h3 className="panel__title">Seguimientos</h3>
+          <p className="form-note">
+            Páginas de producto concretas, revisadas en el mismo ciclo que las búsquedas.
+          </p>
+          <ul className="entity-list">
+            {config.trackers.map((tracker) => {
+              // Los resultados de un seguimiento agrupado están bajo el nombre
+              // del grupo, no bajo el suyo: es la tarjeta que los tiene todos.
+              const bucket = tracker.group.trim() || tracker.name
+              return (
+              <li className="entity-row" key={tracker.name}>
+                <span className="entity-row__name">
+                  {tracker.name}
+                  {!tracker.enabled && <span className="badge badge--muted">pausado</span>}
+                </span>
+                <span className="entity-row__fact">{trackerSummary(tracker)}</span>
+                <span className="entity-row__tools">
+                  <button
+                    type="button"
+                    className="btn btn--small"
+                    onClick={() => onOpenResults(bucket)}
+                  >
+                    Resultados ({resultsCountFor(bucket)})
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--small"
+                    onClick={() => setTracking({ name: tracker.name })}
+                  >
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--small btn--danger-ghost"
+                    onClick={() => setPendingUntrack(tracker.name)}
+                  >
+                    Dejar de seguir
+                  </button>
+                </span>
+              </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
+
+      {pendingUntrack && (
+        <ConfirmDialog
+          title="Dejar de seguir"
+          message={`Se quitará “${pendingUntrack}” de la configuración y el monitor dejará de revisar esa página. Lo ya guardado se mantiene en los resultados.`}
+          confirmLabel="Dejar de seguir"
+          busy={saving}
+          onConfirm={() => void confirmUntrack()}
+          onCancel={() => !saving && setPendingUntrack(null)}
+        />
       )}
 
       {pendingDelete && (
