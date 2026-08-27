@@ -28,6 +28,7 @@ import { NOVNC_URL } from '../lib/novnc'
 import type { SearchControls } from '../hooks/useSearchControls'
 import { specOf } from '../lib/platforms'
 import type { PlatformKind } from '../lib/platforms'
+import { TRACKED_PLATFORM } from '../lib/trackers'
 import {
   OUTCOME_LABEL,
   appliedSentence,
@@ -90,6 +91,11 @@ function shortVersion(version: string | null): string {
 }
 
 function platformLabel(name: string, kind: string | null): string {
+  // Un seguimiento no es una plataforma incorporada y no debe serlo: aparecería
+  // como algo sobre lo que se puede correr una búsqueda, que es justamente lo
+  // que no es. Solo se ve aquí, como lo que está leyendo un carril la primera
+  // (y única) vez que se lee la página de un seguimiento.
+  if (name === TRACKED_PLATFORM) return 'Seguimiento'
   const spec = specOf((kind ?? name) as PlatformKind)
   return spec ? spec.label : name
 }
@@ -680,6 +686,12 @@ export function StatusView({
               {groups.map((group) => {
                 const isNext = controls.nextItem === group.item
                 const stopping = controls.isStopping(group.item)
+                // What "ejecutar ahora" will have to do to get to this search,
+                // which is the difference between the two things it can
+                // honestly promise: start now, or end that one and start.
+                const busyElsewhere = groups.some(
+                  (other) => other.running && other.item !== group.item,
+                )
                 return (
                   <article
                     // The blue border stays put whether or not the pointer is
@@ -695,34 +707,61 @@ export function StatusView({
                         {group.running ? 'Ejecutándose' : group.active ? 'Activa' : 'Desactivada'}
                       </span>
                     </header>
-                    <ul className="runcard__rows">
-                      {group.rows.map((row) => (
-                        <SearchPlatformRow
-                          row={row}
-                          controls={controls}
-                          key={`${row.item}:${row.marketplace}`}
-                        />
-                      ))}
-                    </ul>
+                    {group.rows.length === 0 ? (
+                      // Every platform switched off. The card stays -- the
+                      // search exists and can be switched back on -- but an
+                      // empty list would read as "loading" rather than as an
+                      // answer.
+                      <p className="runcard__empty">
+                        No se busca en ninguna plataforma.
+                      </p>
+                    ) : (
+                      <ul className="runcard__rows">
+                        {group.rows.map((row) => (
+                          <SearchPlatformRow
+                            row={row}
+                            controls={controls}
+                            key={`${row.item}:${row.marketplace}`}
+                          />
+                        ))}
+                      </ul>
+                    )}
 
-                    <div className="runcard__actions">
-                      {group.running ? (
-                        <>
+                    {group.running ? (
+                      <div className="runcard__actions">
+                        <button
+                          type="button"
+                          className="btn btn--small"
+                          disabled={stopping || controls.busy}
+                          onClick={() => void controls.stop(group.item)}
+                        >
+                          Detener esta búsqueda y pasar a la siguiente
+                        </button>
+                        <span className="runcard__hint">
+                          Termina como si hubiera acabado sola. El scraper sigue con la
+                          siguiente búsqueda y no cierra el navegador.
+                        </span>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="runcard__actions">
                           <button
                             type="button"
-                            className="btn btn--small"
-                            disabled={stopping || controls.busy}
-                            onClick={() => void controls.stop(group.item)}
+                            className="btn btn--small btn--primary"
+                            disabled={controls.busy || !group.active}
+                            onClick={() => void controls.runNow(group.item)}
                           >
-                            Detener esta búsqueda y pasar a la siguiente
+                            Ejecutar ahora
                           </button>
                           <span className="runcard__hint">
-                            Termina como si hubiera acabado sola. El scraper sigue con la
-                            siguiente búsqueda y no cierra el navegador.
+                            {!group.active
+                              ? 'Está desactivada: actívala en Búsquedas para poder ejecutarla.'
+                              : busyElsewhere
+                                ? 'La búsqueda en curso termina como si hubiera acabado sola y esta empieza enseguida. No cierra el navegador ni detiene el scraper.'
+                                : 'Empieza enseguida, sin esperar a su próximo turno.'}
                           </span>
-                        </>
-                      ) : (
-                        <>
+                        </div>
+                        <div className="runcard__actions">
                           <button
                             type="button"
                             className={`btn btn--small${isNext ? '' : ' btn--ghost'}`}
@@ -740,11 +779,11 @@ export function StatusView({
                               ? 'Está desactivada: actívala en Búsquedas para poder ejecutarla.'
                               : isNext
                                 ? 'Se ejecutará apenas termine la búsqueda en curso.'
-                                : 'No interrumpe lo que se está ejecutando ahora.'}
+                                : 'Espera su turno: no interrumpe lo que se está ejecutando ahora.'}
                           </span>
-                        </>
-                      )}
-                    </div>
+                        </div>
+                      </>
+                    )}
                   </article>
                 )
               })}

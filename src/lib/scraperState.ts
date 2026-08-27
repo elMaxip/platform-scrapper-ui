@@ -46,7 +46,19 @@ export function levelTone(record: LogRecord): 'error' | 'warn' | 'info' | 'debug
 
 export interface SearchGroup {
   item: string
+  /**
+   * The platforms worth showing: the ones this search actually runs on.
+   *
+   * A platform switched off is not a platform this search uses, so listing it
+   * greyed out described the monitor's menu rather than this search -- four
+   * rows for a search configured to use one. The exception is a row that is
+   * running anyway, which is either a search stopped mid-pass or one deleted
+   * while under way: hiding that would claim the scraper had stopped doing
+   * something it is still doing.
+   */
   rows: ScraperSearch[]
+  /** Every platform pair the scraper holds for this item, shown or not. */
+  allRows: ScraperSearch[]
   /** True while any of its platforms is being searched right now. */
   running: boolean
   /** True when at least one platform will actually run it. */
@@ -73,7 +85,11 @@ export function groupByItem(searches: ScraperSearch[]): SearchGroup[] {
   }
   return [...groups.entries()].map(([item, rows]) => ({
     item,
-    rows,
+    rows: rows.filter((row) => row.enabled || row.running),
+    allRows: rows,
+    // Both are asked of every row, shown or not: a search whose platforms are
+    // all switched off still has to say "Desactivada" rather than vanish from
+    // the screen with no explanation.
     running: rows.some((row) => row.running),
     active: rows.some((row) => row.enabled),
   }))

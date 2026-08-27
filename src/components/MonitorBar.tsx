@@ -50,6 +50,7 @@ import type { ConfigState } from '../hooks/useConfig'
 import type { Monitor } from '../hooks/useMonitor'
 import { platformsInUse } from '../lib/configModel'
 import { formatRelative } from '../lib/format'
+import { NOVNC_URL } from '../lib/novnc'
 import { specOf } from '../lib/platforms'
 import type { MarketplaceInfo, PlatformKind } from '../lib/platforms'
 import { platformsWithoutSession, sessionWarning } from '../lib/sessions'
@@ -149,15 +150,34 @@ function remaining(seconds: number): string {
  * nothing. It says why, and what to do about it.
  */
 function BlockedNotice({ name, block }: { name: string; block: Monitor['scraping']['blocked'][string] }) {
-  const label = specOf(name as PlatformKind)?.label ?? name
+  const spec = specOf(name as PlatformKind)
+  const label = spec?.label ?? name
+  // El consejo no es el mismo para las dos clases de plataforma, y darlo
+  // cambiado hace perder el rato: en una tienda no hay sesión que iniciar
+  // —su catálogo es público— y `--login` no hace nada. Lo que hay es una
+  // comprobación de humano que se resuelve una vez, a mano, en el navegador
+  // del monitor; hecho eso, la autorización se guarda y se reutiliza.
+  const isShop = Boolean(spec?.optIn)
   return (
     <p className="monitor__blocked">
       <strong>{label}</strong> nos {block.reason === '' ? 'rechazó' : `rechazó: ${block.reason}`}.
       No se le pedirán páginas por {remaining(block.seconds_left)}.
       {block.strikes > 1 && ` Van ${block.strikes} veces seguidas.`}{' '}
-      Si se repite, inicia sesión una vez con <code>ai-marketplace-monitor --login</code> — y
-      revisa que el monitor no esté corriendo con <code>--headless</code>, que provoca lo mismo
-      desde la primera página.
+      {isShop ? (
+        <>
+          Es una comprobación de humano, no un problema de cuenta. Ábrela en{' '}
+          <a className="link" href={NOVNC_URL} target="_blank" rel="noreferrer">
+            el navegador del monitor
+          </a>
+          , resuélvela una vez, y la autorización queda guardada para las próximas búsquedas.
+        </>
+      ) : (
+        <>
+          Si se repite, inicia sesión una vez con <code>ai-marketplace-monitor --login</code> — y
+          revisa que el monitor no esté corriendo con <code>--headless</code>, que provoca lo
+          mismo desde la primera página.
+        </>
+      )}
     </p>
   )
 }

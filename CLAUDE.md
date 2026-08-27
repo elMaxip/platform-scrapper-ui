@@ -112,12 +112,18 @@ Consecuencias que hay que respetar al tocar esto:
 ### Dónde vive cada dato del config
 
 ```
-[monitor]                     cuándo buscar y cómo revisar — global
+[monitor]                     cuándo buscar, cómo revisar y qué avisar — global
 [marketplace.<name>]          cómo entrar a una plataforma (usuario/contraseña)
 [item.<name>]                 una búsqueda: producto, notificaciones, IA
 [item.<name>.<marketplace>]   lo propio de esa plataforma: precio, ubicación,
-                              filtros, target_price, enabled, language
-[region.<name>]  [user.<name>]  [ai.<name>]
+                              filtros, target_price, excluded_price_patterns,
+                              enabled, language
+[track.<name>]                una página de producto seguida por dirección:
+                              url, min_stock, group, notify — hermana de `item`,
+                              no una variante suya. **No es una búsqueda**: no se
+                              programa, no aparece en “Búsquedas que el scraper
+                              está usando” y se lee una sola vez, al crearla
+[region.<name>]  [user.<name>]  [ai.<name>]  [notification.<name>]
 ```
 
 Las opciones de plataforma antes se podían escribir en tres lugares a la vez.
@@ -125,19 +131,51 @@ Ahora se **leen** de los tres (para que un archivo viejo muestre lo que de
 verdad hace) y se **escriben** en uno solo: la subtabla de la plataforma dentro
 del ítem. `migrationContent()` mueve lo que quedó.
 
-Las plataformas (`facebook`, `mercadolibre`) son **incorporadas**, no
-administrables: `PLATFORM_SPECS` en `src/lib/platforms.ts` refleja
-`FacebookMarketItemCommonConfig` y `MercadoLibreItemCommonConfig` del backend.
-Al cambiar un enum del backend, hay que actualizar ese archivo.
+Las plataformas son **incorporadas**, no administrables: `PLATFORM_SPECS` en
+`src/lib/platforms.ts` refleja las clases de config del backend. Al cambiar un
+enum del backend, hay que actualizar ese archivo.
+
+Son de dos clases, y la diferencia decide bastante código:
+
+- **Marketplaces** (`facebook`, `mercadolibre`): una publicación es un objeto,
+  vendido una vez, por una persona, en un lugar, y desaparece al venderse. Una
+  búsqueda corre en todos ellos salvo que diga lo contrario.
+- **Tiendas** (`lider`, `sodimac`): una "publicación" es una entrada de
+  catálogo que existe compre alguien o no, tiene stock, no tiene ubicación y
+  siempre es nueva. `retailer.py` es la base común; cada una aporta cuatro
+  cosas —URL de búsqueda, parser de resultados, parser de ficha y lectura de
+  estado— y hereda el resto. Las cuatro son **funciones puras de un payload**,
+  que es lo que permite testearlas sin navegador.
+
+Una tienda es **opt-in por búsqueda** (`Marketplace.opt_in`): corre solo si
+existe `[item.<x>.<tienda>]`. No es estética — quien vigila una PS5 usada en
+Facebook no quiere una página de cajas nuevas a precio de lista, y encender dos
+plataformas nuevas en todas las búsquedas existentes al actualizar es un cambio
+que nadie pidió y que llega en forma de notificaciones. Por eso la UI escribe
+`enabled = true` explícito al encenderlas: una sección vacía se descarta al
+guardar, y el interruptor diría "encendido" con un monitor que no busca ahí.
+
+Las dos tiendas son aplicaciones Next.js y se leen por su propio
+`__NEXT_DATA__` (`nextdata.py`), no por el HTML renderizado: los nombres de
+clase se generan en el build y cambian en cada deploy, mientras que el payload
+es el mismo objeto que lee el JavaScript del sitio.
 
 ### Módulos de `src/lib/`
 
 Uno por área del config, todos puros y todos con su `.test.ts` al lado:
 `searchConfig` (lo global de una búsqueda), `platforms`, `schedule`, `regions`,
 `users`, `aiServices`, `targets` (precio objetivo vs. mercado), `updates` +
-`reviewSchedule` (revisión de publicaciones guardadas), `alerts` (cuándo sale
-el aviso y cuántas **palabras** de descripción lleva), `groups` (agrupación por
-ítem), `scraperState` (lecturas del estado que informa el scraper).
+`reviewSchedule` (revisión de publicaciones guardadas), `alerts` (qué se avisa,
+cuándo sale el aviso y cuántas **palabras** de descripción lleva), `groups`
+(agrupación por ítem y por grupo de seguimientos), `scraperState` (lecturas del estado que informa el
+scraper), `pricePatterns` y `templates` (espejos de `price_patterns.py` y
+`templates.py`), `trackers` (las secciones `[track.*]`).
+
+`pricePatterns.ts` y `templates.ts` están **duplicados a propósito** con su
+módulo de Python: el servidor rechaza lo inválido con su propio mensaje, pero
+eso llega recién al guardar, y un campo que no sabe si `{titel}` existe deja
+publicar avisos sin título durante semanas. Si cambia la sintaxis o la lista de
+variables en el backend, cambia también acá.
 
 Los dos ajustes de paralelismo (`parallel_marketplaces`, `parallel_listing_updates`)
 vienen **activados por defecto** en el monitor, así que se leen como "solo un
@@ -146,7 +184,10 @@ que no menciona la clave.
 
 Ojo con `alerts` vs. `notifications`: en `ConfigModel`, `notifications` es la
 lista de secciones `[notification.*]` —**quién** puede recibir— y `alerts` son
-las dos claves de `[monitor]` que deciden **cómo** llega el aviso.
+las claves de `[monitor]` que deciden **qué** se avisa (los tres motivos) y
+**cómo** llega (inmediato o al final, cuántas palabras de descripción). El
+**texto** del aviso no está ahí: vive en el canal, como `template*` sobre
+`PushNotificationConfig`, y se edita dentro de cada usuario.
 
 Los tests son de **lógica pura** — no hay jsdom ni testing-library. Si algo
 necesita un componente montado, el diseño está mal: la lógica debería estar en
@@ -158,6 +199,26 @@ necesita un componente montado, el diseño está mal: la lógica debería estar 
   filtros del monitor; `rejected` las que no. **Todos** los números del grupo
   (mínimo, promedio, máximo, cuántas hay, cuántas bajaron) se calculan solo con
   las primeras. Un grupo con todo descartado sigue apareciendo.
+- **Una tarjeta de Resultados es una de tres cosas, y `Group.kind` decide qué
+  pasa al abrirla.** `search` son las publicaciones que encontró una búsqueda y
+  `trackerGroup` son varios seguimientos que el usuario juntó: las dos son
+  grupos y se abren como grupos. `tracker` **no es un grupo de uno**: es una
+  publicación concreta que alguien decidió mirar, y la tarjeta lleva
+  directamente a su ficha por la ruta `#/grupo/<id>/<publicación>`, que ya
+  existía. Un seguimiento recién creado, sin publicación todavía, cae a la
+  vista de grupo en vez de a una ruta rota.
+- **La agrupación de los seguimientos llega del config, no de las
+  publicaciones.** El scraper sella una página seguida con el nombre del
+  seguimiento, porque para él ese *es* el ítem detrás de ella; que dos
+  seguimientos sean el mismo producto es una decisión que el usuario tomó en el
+  archivo (`[track.<x>] group`). Por eso `buildGroups` recibe el mapa
+  `nombre → grupo` (`trackerGroups`, en `useConfig`) y `App` llama a
+  `useConfig` antes que a `useListings`.
+- **El nombre de un grupo comparte espacio con las búsquedas y los
+  seguimientos**, y tiene que hacerlo: el registro del top 1 se guarda bajo ese
+  nombre, así que un grupo llamado igual que una búsqueda compartiría su oferta
+  más barata y anunciaría sus gangas. Lo rechaza el backend
+  (`config.get_tracker_config`) y lo ataja antes `validateTracker`.
 - **El estado del scraper lo informa el monitor** (`run_state` en `/api/status`),
   nunca se deduce de si hay una búsqueda corriendo. `paused` y `stopped` son
   distintos: de una pausa se vuelve reanudando, de un corte se vuelve iniciando.
@@ -173,6 +234,69 @@ necesita un componente montado, el diseño está mal: la lógica debería estar 
   en el enum `Currency` del backend: números planos, sin `currency = "CLP"`.
 - Routing hecho a mano por hash (`useRoute.ts`); escribir el hash es lo que
   cambia el estado, así que un click y el botón atrás toman el mismo camino.
+- **Buscar y revisar son dos trabajos, no uno.** La búsqueda mira solo
+  publicaciones nunca vistas (`observations.is_known`); todo lo que pasa
+  después —precio, stock, que la bajen— es de la revisión, en la ficha de la
+  publicación, donde esas cosas se pueden leer de verdad. Reemplazó a un
+  cooldown de 15 minutos que preguntaba lo equivocado: hacía competir a los dos
+  flujos, y si la búsqueda corría 16 minutos después de una revisión reabría
+  cada ficha que la revisión acababa de leer.
+- **Un precio basura no es un precio caro ni uno barato**, es uno que no se
+  sabe. `excluded_price_patterns` se aplica **antes** que mínimo, máximo y
+  objetivo (`Marketplace.junk_price`): dejar pasar un 999999 de relleno es cómo
+  un grupo termina con ese "precio máximo" y un 0 como "el más barato".
+- **Un aviso tiene un motivo**, y hay **tres** que se pueden apagar
+  (`notify_reasons.py`): nuevas (`notify_new`), bajadas de precio
+  (`notify_price_drop`) y top 1 (`notify_top_listing`). Las dos primeras vienen
+  encendidas porque es lo que el monitor hizo siempre; la tercera apagada
+  porque manda mensajes que nadie pidió todavía. El aviso de **stock bajo no es
+  uno de ellos**: `LOW_STOCK` no está en `_REASON_OF`, cae en `OTHER` y siempre
+  se permite. Una clave ausente es el **valor por defecto**, nunca `false` —
+  leerla como `false` dejaría mudo a un monitor cuyo archivo es anterior al
+  ajuste.
+- **La bajada de precio la avisa la revisión, no la búsqueda.** Es la
+  consecuencia directa de la invariante de arriba: una búsqueda nunca vuelve a
+  entregar una publicación conocida, así que `LISTING_DISCOUNTED` no tenía por
+  dónde salir y `notify_price_drop` no hacía nada aunque estuviera encendido.
+  Ahora la ronda de revisión reporta las bajadas (`RefreshReport.drops`) y
+  `_announce_price_drops` las avisa, al lado del top 1 y del stock bajo. “Más
+  barato” se mide **contra lo último que se le dijo a ese usuario**, no contra
+  el snapshot guardado: a quien nunca se le avisó de esa publicación no se le
+  avisa ahora.
+- **El top 1 no habla de una publicación sino de la búsqueda entera**, así que
+  no se puede deducir del caché de notificaciones: se calcula en `toplist.py`
+  al terminar cada búsqueda y cada ciclo de revisión, y solo sale cuando el
+  número **baja** — otra publicación al mismo precio no es noticia.
+- **Una plantilla se escapa entera, texto del usuario incluido**
+  (`templates.py`). No es cosmético: un `.` sin escapar en MarkdownV2 hace que
+  Telegram **rechace** el mensaje, así que una plantilla que diga
+  "Precio: $399.990" no llegaría nunca. Por eso las plantillas son texto plano
+  y no admiten markup.
+- **Una dirección de seguimiento puede ser un archivo del disco**
+  (`file:///C:/…/pagina.html`, `local_page()` en `tracking.py`). No es un borde:
+  es la única forma de probar lo que solo pasa en un *cambio* —se guarda la
+  página, se edita el precio a mano, se corre la revisión y tiene que salir el
+  aviso de baja— sin esperar a que una tienda se mueva. Solo `.html`/`.htm`, y
+  el límite es el punto: la dirección la lee el proceso del servidor, así que
+  sin él “analizar página” sería leer cualquier archivo de la máquina. El
+  archivo tiene que estar donde corre el monitor, no donde corre el navegador.
+- **Un seguimiento es una publicación sin búsqueda detrás** (`tracking.py`).
+  Esa es toda la idea: `TrackedMarketplace` tiene forma de marketplace para que
+  una página seguida entre al mismo store de observaciones, a la misma cola de
+  revisión, a las mismas notificaciones y al mismo panel sin que ninguno de
+  ellos aprenda un tipo nuevo. **Sin búsqueda detrás es literal**: no se
+  programa como una, no sale en “Búsquedas que el scraper está usando”, y su
+  página se lee **una sola vez** —al crearla, en un navegador propio que se
+  cierra al terminar— para después vivir en el ciclo de revisión como cualquier
+  publicación guardada. Programarla como búsqueda era una ventana vacía cada
+  media hora: la búsqueda solo mira lo nunca visto, y lo único que un
+  seguimiento tiene ya estaba visto desde el primer día.
+- **Un número que no está no es cero.** La mayoría de las páginas no publica
+  stock; el aviso por `min_stock` calla en vez de dispararse en cero, y el
+  `stock` que publica cada tienda no es lo mismo (Sodimac: unidades que deja
+  poner en el carro; Lider: tope por pedido). Ni `stock` ni `availability`
+  entran en `Listing.hash`: el contador bajando de 45 a 44 no es "la
+  publicación cambió".
 
 ## Estilo
 

@@ -102,6 +102,41 @@ describe('groupByItem', () => {
     expect(groups[0].active).toBe(false)
   })
 
+  it('shows only the platforms the search actually runs on', () => {
+    // The card used to list all four the monitor knows, three of them greyed
+    // out -- a description of the menu rather than of this search.
+    const groups = groupByItem([
+      search({ marketplace: 'lider' }),
+      search({ marketplace: 'sodimac' }),
+      search({ marketplace: 'facebook', enabled: false }),
+      search({ marketplace: 'mercadolibre', enabled: false }),
+    ])
+    expect(groups[0].rows.map((row) => row.marketplace)).toEqual(['lider', 'sodimac'])
+    expect(groups[0].allRows).toHaveLength(4)
+  })
+
+  it('still shows a switched-off platform that is running anyway', () => {
+    // A search deleted or switched off while a pass was under way. Hiding it
+    // would claim the scraper had stopped doing something it is still doing.
+    const groups = groupByItem([
+      search({ marketplace: 'lider' }),
+      search({ marketplace: 'facebook', enabled: false, running: true, removed: true }),
+    ])
+    expect(groups[0].rows.map((row) => row.marketplace)).toEqual(['lider', 'facebook'])
+  })
+
+  it('keeps a search whose platforms are all off, with nothing to list', () => {
+    // It stays on screen saying "Desactivada": a card that vanished would look
+    // like the search had been deleted.
+    const groups = groupByItem([
+      search({ marketplace: 'facebook', enabled: false }),
+      search({ marketplace: 'mercadolibre', enabled: false }),
+    ])
+    expect(groups).toHaveLength(1)
+    expect(groups[0].rows).toEqual([])
+    expect(groups[0].active).toBe(false)
+  })
+
   it('has nothing to show when the scraper holds no searches', () => {
     expect(groupByItem([])).toEqual([])
   })
