@@ -1,5 +1,8 @@
 // Which platforms the monitor would be searching without being signed in.
 //
+// Not every platform: only the ones where it makes a difference. A shop
+// publishes its catalogue to anybody, so it is left out — see `needsSession`.
+//
 // Neither marketplace refuses an anonymous visitor outright, so this is never a
 // reason to stop a run — it is the reason a run can come back with less than it
 // should. Facebook hides parts of a listing from a visitor it does not know,
@@ -28,6 +31,7 @@ export function platformsWithoutSession(
   sessions: Record<string, SessionInfo | undefined>,
 ): MarketplaceInfo[] {
   return platforms.filter((platform) => {
+    if (!specOf(platform.kind).needsSession) return false
     const info = sessions[platform.name]
     return !info?.saved && !info?.credentials
   })

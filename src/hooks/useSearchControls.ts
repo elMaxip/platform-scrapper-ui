@@ -1,4 +1,4 @@
-// Los tres botones que mandan sobre la ejecución en curso, sin detener el scraper.
+// Los cuatro botones que mandan sobre la ejecución en curso, sin detener el scraper.
 //
 // They are all the same shape of thing and deliberately not the same thing as
 // the monitor controls in `useMonitor`: those move the scraper between running,
@@ -12,9 +12,15 @@
 //   ejecutar a continuación    — put a product at the head of the queue. It does
 //                                *not* touch what is running: the promise is the
 //                                next search, not this one.
+//   ejecutar ahora             — the two above at once, which is the whole of
+//                                "ahora": the promotion says what runs next and
+//                                the stop is what makes "next" arrive in
+//                                seconds. What it ends finishes as if it had
+//                                run out, so the scraper never leaves the state
+//                                it is in.
 //
 // None of them is an act, which is the whole reason this is a hook rather than
-// three inline fetches. Each raises a flag the scraping loop reads at its next
+// four inline fetches. Each raises a flag the scraping loop reads at its next
 // checkpoint, and in the seconds until then the button has visibly done nothing
 // — exactly when a user presses it again. So the request is remembered the
 // moment it is sent and the monitor's own account replaces it as soon as the
@@ -24,9 +30,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
 import type { ScrapingState } from '../api/config'
-import { setNextSearch, stopSearch } from '../api/config'
+import { runSearchNow, setNextSearch, stopSearch } from '../api/config'
 import type { Asked } from '../lib/runControls'
-import { chosenNext, pruneAsked, stopCovers, stopKey } from '../lib/runControls'
+import { chosenNext, pruneAsked, runNowMessage, stopCovers, stopKey } from '../lib/runControls'
 
 export interface SearchControls {
   /** True while this row's stop is asked for and not yet visibly done. */
@@ -35,6 +41,8 @@ export interface SearchControls {
   nextItem: string | null
   stop: (item: string, marketplace?: string | null) => Promise<void>
   chooseNext: (item: string | null) => Promise<void>
+  /** Run this product now, ending whatever is running to get to it. */
+  runNow: (item: string) => Promise<void>
   /** What the last action did, for the screen to show. Null once dismissed. */
   message: string | null
   clearMessage: () => void
@@ -127,6 +135,18 @@ export function useSearchControls(
     [act],
   )
 
+  const runNow = useCallback(
+    (item: string) =>
+      act(async () => {
+        // Claimed the same way a promotion is, and for the same reason: until
+        // the next poll carries the monitor's own answer, this is the only
+        // thing that can put the border on the card that was just clicked.
+        setPendingNext({ key: item, at: Date.now() })
+        return runNowMessage(item, await runSearchNow(item))
+      }),
+    [act],
+  )
+
   return {
     isStopping: (item, marketplace) =>
       stopCovers(stops, item, marketplace) ||
@@ -138,6 +158,7 @@ export function useSearchControls(
     nextItem: chosenNext(serverNext, pendingNext),
     stop,
     chooseNext,
+    runNow,
     message,
     clearMessage: () => setMessage(null),
     busy,

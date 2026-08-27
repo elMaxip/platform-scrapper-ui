@@ -8,7 +8,14 @@
 
 import { describe, expect, it } from 'vitest'
 import type { StopRequest } from './runControls'
-import { OPTIMISTIC_MS, chosenNext, pruneAsked, stopCovers, stopKey } from './runControls'
+import {
+  OPTIMISTIC_MS,
+  chosenNext,
+  pruneAsked,
+  runNowMessage,
+  stopCovers,
+  stopKey,
+} from './runControls'
 
 function stop(item: string, marketplace: string | null): StopRequest {
   return {
@@ -95,5 +102,23 @@ describe('chosenNext', () => {
   it('sin ninguna de las dos, decide la programación', () => {
     expect(chosenNext(null, null, now)).toBeNull()
     expect(chosenNext(undefined, null, now)).toBeNull()
+  })
+})
+
+describe('ejecutar ahora', () => {
+  it('nombra lo que se termina para llegar a esta', () => {
+    expect(
+      runNowMessage('bici', { paused: false, stopped: [{ item: 'ps5' }] }),
+    ).toBe('Se termina “ps5” en cuanto llegue a un punto seguro y empieza “bici”.')
+  })
+
+  it('sin nada corriendo, no dice que terminó algo', () => {
+    expect(runNowMessage('bici', { paused: false, stopped: [] })).toBe('“bici” empieza ahora.')
+  })
+
+  it('en pausa no promete lo que no va a pasar', () => {
+    // The request deliberately does not release the pause switch, so "empieza
+    // ahora" would be a lie until somebody resumes.
+    expect(runNowMessage('bici', { paused: true, stopped: [] })).toContain('en pausa')
   })
 })

@@ -16,11 +16,12 @@
 // enums in facebook.py, `MercadoLibreItemCommonConfig` with its CONDITION_IDS,
 // SHIPPING_ORIGINS and SEARCH_HOSTS in mercadolibre.py.
 
+import { validatePatterns as validatePricePatterns } from './pricePatterns'
 import type { Choice, CityRow } from './searchConfig'
 import type { TomlValue } from './toml'
 
 /** The implementations the backend ships. */
-export type PlatformKind = 'facebook' | 'mercadolibre'
+export type PlatformKind = 'facebook' | 'mercadolibre' | 'lider' | 'sodimac'
 
 export interface MarketplaceInfo {
   /** The `[marketplace.<name>]` section name. */
@@ -133,6 +134,10 @@ export const ML_SITES: Choice[] = [
 export interface PlatformDraft {
   /** Whether the search runs on this platform at all. */
   enabled: boolean
+  /** Tiendas: páginas de resultados a recorrer por frase. */
+  max_pages_retail: string
+  /** Tiendas: saltar lo que la tienda no puede vender ahora mismo. */
+  in_stock_only: boolean
   min_price: string
   max_price: string
   /**
@@ -144,6 +149,17 @@ export interface PlatformDraft {
    * product is worth a different price on Facebook and on Mercado Libre.
    */
   target_price: string
+  /**
+   * Precios que no son precios: 999999, 123456, 0, "gratis".
+   *
+   * Va por plataforma porque el ruido lo es: el relleno favorito en Facebook es
+   * una fila de nueves tecleada para pasar un campo obligatorio, y en Mercado
+   * Libre el 1 que significa "escríbeme". Se aplica antes que el mínimo, el
+   * máximo y el objetivo — un precio basura no es una publicación barata ni una
+   * cara, es una publicación cuyo precio no se sabe. Sintaxis en
+   * `lib/pricePatterns.ts`, que refleja `price_patterns.py`.
+   */
+  excluded_price_patterns: string[]
   /** Facebook: the cities to search, as parallel config arrays. */
   cities: CityRow[]
   search_region: string[]
@@ -189,9 +205,40 @@ export interface PlatformSpec {
   keys: string[]
   /** Whether it takes a location (city, radius, region, seller location). */
   hasLocation: boolean
+  /**
+   * Si hay que pedirla explícitamente para que una búsqueda corra ahí.
+   *
+   * Las tiendas sí. No es una preferencia estética: quien vigila una PS5 usada
+   * en Facebook no quiere una página de cajas nuevas a precio de lista, y
+   * encender dos plataformas nuevas en todas las búsquedas existentes al
+   * actualizar es un cambio que nadie pidió — y que llega en forma de
+   * notificaciones. Espeja `Marketplace.opt_in` del backend, donde una búsqueda
+   * corre en una tienda solo si tiene su sección `[item.<x>.<tienda>]`.
+   */
+  optIn?: boolean
+  /**
+   * Si vale la pena avisar cuando no hay sesión guardada para esta plataforma.
+   *
+   * Los marketplaces sí: Facebook le esconde partes de una publicación a quien
+   * no conoce y Mercado Libre empieza a pedir cuenta después de unas páginas, y
+   * nada de eso se nota en los resultados — la búsqueda corre, encuentra poco y
+   * se ve bien. Las tiendas no: publican su catálogo entero a cualquiera, y
+   * empujar a alguien a iniciar sesión donde no hace falta es ruido que además
+   * enseña a ignorar el aviso cuando sí importa.
+   */
+  needsSession?: boolean
+  /**
+   * Qué es el número de stock que publica esta tienda, en pocas palabras.
+   *
+   * No son lo mismo y la diferencia importa: Sodimac publica cuántas unidades
+   * deja poner en el carro, y Lider publica cuántas deja pedir de una vez —
+   * doce para una consola tenga la bodega doce o mil doscientas. Vacío cuando
+   * la plataforma no publica ninguno.
+   */
+  stock?: string
 }
 
-const COMMON_KEYS = ['min_price', 'max_price', 'target_price']
+const COMMON_KEYS = ['min_price', 'max_price', 'target_price', 'excluded_price_patterns']
 
 export const PLATFORM_SPECS: Record<PlatformKind, PlatformSpec> = {
   facebook: {
@@ -219,6 +266,7 @@ export const PLATFORM_SPECS: Record<PlatformKind, PlatformSpec> = {
       'language',
     ],
     hasLocation: true,
+    needsSession: true,
   },
   mercadolibre: {
     label: 'Mercado Libre',
@@ -227,6 +275,30 @@ export const PLATFORM_SPECS: Record<PlatformKind, PlatformSpec> = {
     scope: 'Busca en todo un país: no tiene filtro de ubicación.',
     keys: [...COMMON_KEYS, 'condition', 'free_shipping', 'shipping_origin', 'max_pages', 'site'],
     hasLocation: false,
+    needsSession: true,
+  },
+  // Las dos tiendas. Son una clase distinta de resultado, no más de lo mismo:
+  // una publicación de tienda existe compre alguien o no, tiene stock, no tiene
+  // ubicación y siempre es nueva. Por eso vienen apagadas — ver `optIn`.
+  lider: {
+    label: 'Lider',
+    chip: 'Lider',
+    short: 'LD',
+    scope: 'Tienda: busca en todo el catálogo, productos nuevos.',
+    keys: [...COMMON_KEYS, 'max_pages_retail', 'in_stock_only'],
+    hasLocation: false,
+    optIn: true,
+    stock: 'límite por pedido',
+  },
+  sodimac: {
+    label: 'Sodimac',
+    chip: 'Sodimac',
+    short: 'SD',
+    scope: 'Tienda: busca en todo el catálogo, productos nuevos.',
+    keys: [...COMMON_KEYS, 'in_stock_only'],
+    hasLocation: false,
+    optIn: true,
+    stock: 'unidades disponibles',
   },
 }
 
@@ -274,6 +346,7 @@ export function emptyPlatformDraft(enabled = true): PlatformDraft {
     min_price: '',
     max_price: '',
     target_price: '',
+    excluded_price_patterns: [],
     cities: [],
     search_region: [],
     seller_locations: [],
@@ -284,6 +357,8 @@ export function emptyPlatformDraft(enabled = true): PlatformDraft {
     category: '',
     sort_by: '',
     site: '',
+    max_pages_retail: '',
+    in_stock_only: false,
     language: '',
     free_shipping: '',
     shipping_origin: '',
@@ -322,6 +397,9 @@ export function platformDraftFromFields(
   if (owns.has('min_price')) draft.min_price = asText(fields.min_price)
   if (owns.has('max_price')) draft.max_price = asText(fields.max_price)
   if (owns.has('target_price')) draft.target_price = asText(fields.target_price)
+  if (owns.has('excluded_price_patterns')) {
+    draft.excluded_price_patterns = asStringList(fields.excluded_price_patterns)
+  }
   if (owns.has('condition')) draft.condition = asStringList(fields.condition)
   if (owns.has('search_region')) draft.search_region = asStringList(fields.search_region)
   if (owns.has('seller_locations')) draft.seller_locations = asStringList(fields.seller_locations)
@@ -338,6 +416,8 @@ export function platformDraftFromFields(
   }
   if (owns.has('shipping_origin')) draft.shipping_origin = asText(fields.shipping_origin)
   if (owns.has('max_pages')) draft.max_pages = asText(fields.max_pages)
+  if (owns.has('max_pages_retail')) draft.max_pages_retail = asText(fields.max_pages)
+  if (owns.has('in_stock_only')) draft.in_stock_only = fields.in_stock_only === true
 
   if (spec.hasLocation) {
     // search_city / city_name / radius / currency are parallel arrays in the
@@ -402,13 +482,24 @@ export function platformToFields(
   const owns = new Set(spec.keys)
   const fields: Record<string, TomlValue | undefined> = { ...draft.extras }
 
-  // Only written when off: an absent `enabled` already means "on", and the
-  // monitor skips the pair the moment it reads false.
-  fields.enabled = draft.enabled ? undefined : false
+  // Para las plataformas de siempre solo se escribe cuando está apagada: una
+  // clave `enabled` ausente ya significa "encendida".
+  //
+  // Para una tienda es al revés, y es la diferencia que hace que el interruptor
+  // funcione. El monitor corre una búsqueda en una tienda **solo si existe la
+  // sección** `[item.<x>.<tienda>]` (ver `Marketplace.opt_in`), así que una
+  // tienda encendida sin ninguna opción propia escribiría una sección vacía,
+  // que se descarta al guardar — y quedaría un interruptor encendido en la
+  // pantalla con un monitor que no busca ahí. `enabled = true` explícito le da
+  // a la sección algo que decir.
+  fields.enabled = draft.enabled ? (spec.optIn ? true : undefined) : false
 
   if (owns.has('min_price')) fields.min_price = textOrUndefined(draft.min_price)
   if (owns.has('max_price')) fields.max_price = textOrUndefined(draft.max_price)
   if (owns.has('target_price')) fields.target_price = textOrUndefined(draft.target_price)
+  if (owns.has('excluded_price_patterns')) {
+    fields.excluded_price_patterns = listOrUndefined(draft.excluded_price_patterns)
+  }
   if (owns.has('condition')) fields.condition = listOrUndefined(draft.condition)
   if (owns.has('search_region')) fields.search_region = listOrUndefined(draft.search_region)
   if (owns.has('seller_locations')) {
@@ -433,6 +524,18 @@ export function platformToFields(
   if (owns.has('max_pages')) {
     const pages = draft.max_pages.trim()
     fields.max_pages = pages ? Number(pages) : undefined
+  }
+  if (owns.has('max_pages_retail')) {
+    // La misma clave TOML que Mercado Libre (`max_pages`); el nombre del campo
+    // en el draft es distinto solo para que las dos formas no se pisen cuando
+    // una búsqueda corre en ambos tipos de plataforma a la vez.
+    const pages = draft.max_pages_retail.trim()
+    fields.max_pages = pages ? Number(pages) : undefined
+  }
+  if (owns.has('in_stock_only')) {
+    // Solo se escribe cuando está encendido: la clave ausente ya significa
+    // apagado, y es el valor por defecto del monitor.
+    fields.in_stock_only = draft.in_stock_only ? true : undefined
   }
 
   if (spec.hasLocation) {
@@ -506,6 +609,13 @@ export function validatePlatformDraft(
     }
   }
 
+  if (spec.keys.includes('excluded_price_patterns')) {
+    // El primero y no todos: el campo ya marca cada línea mala mientras se
+    // escribe, y esto es el último portón antes de guardar.
+    const [problem] = validatePricePatterns(draft.excluded_price_patterns)
+    if (problem) return `${spec.label}: ${problem}`
+  }
+
   const pages = draft.max_pages.trim()
   if (spec.keys.includes('max_pages') && pages && (!NUMERIC.test(pages) || Number(pages) < 1)) {
     return `${spec.label}: las páginas de resultados deben ser un número entero de 1 o más.`
@@ -528,6 +638,10 @@ export function platformSummary(draft: PlatformDraft, kind: PlatformKind): strin
   else if (draft.min_price) parts.push(`desde ${draft.min_price}`)
   else if (draft.max_price) parts.push(`hasta ${draft.max_price}`)
   if (draft.target_price) parts.push(`objetivo ${draft.target_price}`)
+  if (draft.excluded_price_patterns.length) {
+    const count = draft.excluded_price_patterns.length
+    parts.push(`${count} ${count === 1 ? 'precio excluido' : 'precios excluidos'}`)
+  }
 
   if (spec.hasLocation) {
     if (draft.search_region.length) parts.push(draft.search_region.join(', '))

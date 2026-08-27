@@ -31,6 +31,7 @@ import {
   platformDraftFromFields,
   platformIsEmpty,
   platformToFields,
+  specOf,
 } from './platforms'
 import type { ReviewDraft } from './reviewSchedule'
 import { reviewFromFields, reviewToFields } from './reviewSchedule'
@@ -56,6 +57,8 @@ import {
 import { parseSectionBody, unquoteKey } from './tomlParse'
 import type { UpdatesDraft } from './updates'
 import { PARALLEL_MARKETPLACES_KEY, updatesFromFields, updatesToFields } from './updates'
+import type { TrackerDraft } from './trackers'
+import { trackerFromSection, trackerToFields } from './trackers'
 import type { UserDraft } from './users'
 import { userFromSection } from './users'
 
@@ -97,6 +100,14 @@ export interface ConfigModel {
    * of it. An empty list is the normal state of a fresh install.
    */
   regions: RegionDraft[]
+  /**
+   * Las páginas de producto que se están siguiendo, como `[track.*]`.
+   *
+   * Hermanas de `items`, no un tipo de ellas: una búsqueda tiene frases y
+   * filtros por plataforma, un seguimiento tiene una dirección. Ver
+   * `lib/trackers.ts`.
+   */
+  trackers: TrackerDraft[]
   /** The system-wide schedule, or null when the monitor uses its defaults. */
   schedule: ScheduleDraft | null
   /** How stored listings are re-checked, for the whole system. */
@@ -309,6 +320,7 @@ export function readConfig(file: ConfigFile | null): ConfigModel {
     aiServices: sectionsWithPrefix(sections, 'ai').map(aiServiceFromSection),
     notifications: sectionsWithPrefix(sections, 'notification').map((section) => section.suffix),
     regions: sectionsWithPrefix(sections, 'region').map(regionFromSection),
+    trackers: sectionsWithPrefix(sections, 'track').map(trackerFromSection),
     schedule: monitorSection ? scheduleFromFields(monitorSection.fields ?? {}) : null,
     updates: updatesFromFields(monitorSection?.fields ?? {}),
     review: reviewFromFields(monitorSection?.fields ?? {}),
@@ -361,12 +373,17 @@ export function draftFor(model: ConfigModel, name: string | null): SearchDraft {
         ? declared !== false
         : pinnedTo
           ? pinnedTo === marketplace.name
-          : // An existing search with nothing to say runs everywhere, which is
-            // how the monitor has always read it; a brand new one starts on
-            // Facebook alone.
-            group
-            ? true
-            : marketplace.kind === 'facebook'
+          : specOf(marketplace.kind).optIn
+            ? // Una tienda sin sección propia está apagada, tenga la búsqueda
+              // la edad que tenga: el monitor no corre ahí sin que se lo pidan,
+              // y mostrarla encendida sería mostrar algo que no pasa.
+              false
+            : // An existing search with nothing to say runs everywhere, which is
+              // how the monitor has always read it; a brand new one starts on
+              // Facebook alone.
+              group
+              ? true
+              : marketplace.kind === 'facebook'
 
     draft.platforms[marketplace.name] = platformDraftFromFields(
       {
@@ -470,6 +487,60 @@ export function removeItemContent(model: ConfigModel, name: string): Rewrite {
     .filter((section): section is ConfigSection => section !== null)
     .map((section) => ({ start: section.line_start, end: section.line_end, lines: [] }))
   return { ok: true, content: applyEdits(model.file.content, edits) }
+}
+
+/**
+ * Guardar un seguimiento: su sección entera, reemplazada o agregada.
+ *
+ * Más simple que guardar una búsqueda porque no hay nada por plataforma: un
+ * seguimiento es una dirección y dos ajustes, todo en una sección.
+ *
+ * El nombre se comprueba contra las búsquedas **y** contra los otros
+ * seguimientos, porque el monitor los rechaza juntos: los dos quedarían
+ * etiquetados igual en el log, en los contadores y en el panel, y cualquiera de
+ * los dos que se mirara después sería el equivocado.
+ */
+export function trackerContent(
+  model: ConfigModel,
+  draft: TrackerDraft,
+  originalName: string | null,
+): Rewrite {
+  if (!model.file) return NOT_LOADED
+  const name = draft.name.trim()
+  const existing = model.sections.find(
+    (section) => section.prefix === 'track' && unquoteKey(section.suffix) === (originalName ?? name),
+  )
+  const takenByTracker = model.trackers.some(
+    (tracker) => tracker.name === name && tracker.name !== originalName,
+  )
+  const takenBySearch = model.items.some((item) => item.name === name)
+  if (takenByTracker || takenBySearch) {
+    return { ok: false, error: `Ya existe una búsqueda o un seguimiento llamado “${name}”.` }
+  }
+
+  const lines = renderSection(`track.${tomlKey(name)}`, trackerToFields(draft))
+  if (existing) {
+    const edits: LineEdit[] = [
+      { start: existing.line_start, end: existing.line_end, lines: [...lines, ''] },
+    ]
+    return { ok: true, content: applyEdits(model.file.content, edits) }
+  }
+  return { ok: true, content: appendSection(model.file.content, lines) }
+}
+
+/** Dejar de seguir una página: se borra la sección y nada más. */
+export function removeTrackerContent(model: ConfigModel, name: string): Rewrite {
+  if (!model.file) return NOT_LOADED
+  const section = model.sections.find(
+    (candidate) => candidate.prefix === 'track' && unquoteKey(candidate.suffix) === name,
+  )
+  if (!section) return { ok: false, error: `No se encontró el seguimiento “${name}”.` }
+  return {
+    ok: true,
+    content: applyEdits(model.file.content, [
+      { start: section.line_start, end: section.line_end, lines: [] },
+    ]),
+  }
 }
 
 /**

@@ -30,6 +30,7 @@ import {
   specOf,
   validatePlatformDraft,
 } from '../lib/platforms'
+import { PATTERN_EXAMPLES, compilePattern, describePattern } from '../lib/pricePatterns'
 import type { RegionDraft } from '../lib/regions'
 import type { Choice, SearchDraft } from '../lib/searchConfig'
 import { CURRENCIES, RATINGS, validateDraft } from '../lib/searchConfig'
@@ -56,6 +57,55 @@ interface PlatformFieldsProps {
   onChange: (draft: PlatformDraft) => void
   /** The regions the user has saved, which is all of them: none are built in. */
   regions: RegionDraft[]
+}
+
+/**
+ * Las formas que acepta el campo, bajo él.
+ *
+ * Los ejemplos son la mitad de la ayuda: “un dígito repetido” es abstracto,
+ * “9, 99, 999…” se entiende de una.
+ *
+ * Dos columnas hechas con `span` y una grilla, no con `<table>`: esto se
+ * renderiza dentro del `<p>` del hint, donde una tabla es HTML inválido — el
+ * navegador cierra el párrafo antes de ella y React avisa que va a romper la
+ * hidratación. Un `span` es contenido de frase y puede ir ahí.
+ */
+function PatternHelp() {
+  return (
+    <span className="pattern-help">
+      {PATTERN_EXAMPLES.map((row) => (
+        <span className="pattern-help__row" key={row.pattern}>
+          <code>{row.pattern}</code>
+          <span>{row.meaning}</span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/**
+ * Lo que excluye de verdad lo que hay escrito ahora mismo.
+ *
+ * No es adorno: `4>` y `4*>` se escriben casi igual y excluyen cosas muy
+ * distintas — uno solo 456789, el otro también el 4 pelado, que es un precio
+ * que alguien podría haber escrito en serio. Sin este renglón el error se
+ * descubre semanas después, cuando falte una publicación que nadie buscó.
+ */
+function PatternReadback({ patterns }: { patterns: string[] }) {
+  if (!patterns.length) return null
+  return (
+    <ul className="pattern-readback">
+      {patterns.map((pattern) => {
+        const compiled = compilePattern(pattern)
+        const bad = typeof compiled === 'string'
+        return (
+          <li key={pattern} className={bad ? 'pattern-readback__bad' : undefined}>
+            <code>{pattern}</code> {bad ? '✗' : '→'} {describePattern(pattern)}
+          </li>
+        )
+      })}
+    </ul>
+  )
 }
 
 /**
@@ -131,6 +181,27 @@ function PlatformFields({ kind, draft, onChange, regions }: PlatformFieldsProps)
             onChange={(value) => set('target_price', value)}
             placeholder="350000"
           />
+        </Field>
+        <Field
+          label="Patrones de precios excluidos"
+          wide
+          hint={
+            <>
+              Números que nadie escribió como precio: el <code>999999</code> de quien tenía que
+              poner algo para publicar, el <code>0</code> de un aviso, el <code>1</code> que
+              significa “escríbeme”. Se descartan <em>antes</em> del mínimo, el máximo y el
+              objetivo, porque un precio basura no es una publicación barata ni una cara — es una
+              cuyo precio no se sabe. Va por plataforma porque el ruido lo es.
+              <PatternHelp />
+            </>
+          }
+        >
+          <TagInput
+            values={draft.excluded_price_patterns}
+            onChange={(values) => set('excluded_price_patterns', values)}
+            placeholder="9*, 0, gratis…"
+          />
+          <PatternReadback patterns={draft.excluded_price_patterns} />
         </Field>
       </div>
 
@@ -316,6 +387,61 @@ function PlatformFields({ kind, draft, onChange, regions }: PlatformFieldsProps)
               />
             </Field>
           </div>
+        </>
+      )}
+
+      {(kind === 'lider' || kind === 'sodimac') && (
+        <>
+          <h4 className="platform-config__title">Filtros de {specOf(kind).label}</h4>
+          <p className="form-note">
+            Es una <strong>tienda</strong>, no un marketplace: el catálogo entero, productos
+            nuevos, sin ubicación ni vendedor que filtrar. A cambio publica{' '}
+            <strong>stock</strong> y disponibilidad, que ninguna otra plataforma tiene — el
+            número que muestra {specOf(kind).label} es {specOf(kind).stock}.
+          </p>
+          <div className="form-grid">
+            <Field
+              label="Solo lo que se puede comprar ahora"
+              wide
+              hint={
+                <>
+                  Descarta lo que la tienda declara sin stock. Apagado por defecto y a
+                  propósito: una publicación que la tienda <em>no etiquetó</em> no es lo mismo
+                  que una etiquetada sin stock, así que solo se descarta con un “no” explícito
+                  — de lo contrario esto vaciaría los resultados de una tienda que publica la
+                  disponibilidad únicamente en la ficha del producto.
+                </>
+              }
+            >
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.in_stock_only}
+                  onChange={(event) => set('in_stock_only', event.target.checked)}
+                />
+                <span>Saltar lo que está sin stock</span>
+              </label>
+            </Field>
+            {specOf(kind).keys.includes('max_pages_retail') && (
+              <Field
+                label="Páginas de resultados"
+                hint="Unos 45 productos por página. Por defecto se lee una."
+              >
+                <TextInput
+                  value={draft.max_pages_retail}
+                  onChange={(value) => set('max_pages_retail', value)}
+                  placeholder="1"
+                />
+              </Field>
+            )}
+          </div>
+          {kind === 'sodimac' && (
+            <p className="form-note">
+              Sodimac pagina en el navegador, no en el servidor: la página trae unos 56
+              productos y pedir la siguiente devuelve la misma. Por eso no hay campo de
+              páginas — una frase más específica ve más que un segundo pedido.
+            </p>
+          )}
         </>
       )}
     </div>

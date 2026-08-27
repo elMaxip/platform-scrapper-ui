@@ -11,6 +11,7 @@
 // by name with `notify_with`, which is why both exist here.
 
 import type { ConfigSection } from '../api/config'
+import { TEMPLATE_KEYS, validateTemplates } from './templates'
 import type { TomlValue } from './toml'
 
 export interface UserDraft {
@@ -33,6 +34,19 @@ export interface UserDraft {
   notify_with: string[]
   /** How long before an unanswered listing is notified again ("1 day"). */
   remind: string
+  /**
+   * El texto de cada tipo de aviso, escrito por quien lo recibe.
+   *
+   * Por clave TOML (`template`, `template_new`…), y vacío significa “usa el
+   * mensaje de siempre” — que es lo que hace el monitor cuando la clave no
+   * está. Vale para **todos** los canales de esta persona: en el backend estas
+   * claves viven en `PushNotificationConfig`, de la que heredan Telegram,
+   * correo, ntfy, Pushover y Pushbullet por igual.
+   *
+   * Ver `lib/templates.ts` para las variables y por qué se validan acá además
+   * de en el servidor.
+   */
+  templates: Record<string, string>
   extras: Record<string, TomlValue>
 }
 
@@ -82,6 +96,7 @@ const MANAGED_KEYS = new Set([
   'email', 'smtp_server', 'smtp_port', 'smtp_username', 'smtp_password', 'smtp_from',
   'telegram_token', 'telegram_chat_id', 'pushover_user_key', 'pushover_api_token',
   'pushbullet_token', 'ntfy_server', 'ntfy_topic', 'notify_with', 'remind',
+  ...TEMPLATE_KEYS,
 ])
 
 export function emptyUser(name = ''): UserDraft {
@@ -102,6 +117,7 @@ export function emptyUser(name = ''): UserDraft {
     ntfy_topic: '',
     notify_with: [],
     remind: '',
+    templates: {},
     extras: {},
   }
 }
@@ -136,6 +152,10 @@ export function userFromSection(section: ConfigSection): UserDraft {
   draft.ntfy_topic = asText(fields.ntfy_topic)
   draft.notify_with = asStringList(fields.notify_with)
   draft.remind = asText(fields.remind)
+  for (const key of TEMPLATE_KEYS) {
+    const value = asText(fields[key])
+    if (value) draft.templates[key] = value
+  }
 
   for (const [key, value] of Object.entries(fields)) {
     if (MANAGED_KEYS.has(key)) continue
@@ -182,6 +202,12 @@ export function userToFields(draft: UserDraft): Record<string, TomlValue | undef
     ntfy_topic: textOrUndefined(draft.ntfy_topic),
     notify_with: listOrUndefined(draft.notify_with),
     remind: textOrUndefined(draft.remind),
+    // `undefined` borra la clave, que es exactamente lo que tiene que pasar al
+    // vaciar el editor: una plantilla en blanco no es una plantilla vacía, es
+    // volver al mensaje de siempre.
+    ...Object.fromEntries(
+      TEMPLATE_KEYS.map((key) => [key, textOrUndefined(draft.templates[key] ?? '')]),
+    ),
   }
 }
 
@@ -213,5 +239,12 @@ export function validateUser(draft: UserDraft, existingNames: string[]): string 
   if (!configuredChannels(draft).length && !draft.notify_with.length) {
     return 'Este usuario no tiene ninguna forma de recibir avisos: completa al menos un método.'
   }
+
+  // Antes que el servidor, porque el servidor solo responde al guardar y una
+  // variable mal escrita rinde vacío: `{titel}` deja todos los avisos sin
+  // título y nada avisa de eso hasta que alguien mira un mensaje.
+  const template = validateTemplates(draft.templates)
+  if (template) return template
+
   return null
 }

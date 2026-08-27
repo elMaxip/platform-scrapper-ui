@@ -9,6 +9,7 @@
 
 import { ApiError, request } from './client'
 import type { ConfigSync, PhaseState } from './scraper'
+import type { Analysis } from '../lib/trackers'
 
 /** One `[section.name]` header found in the file. */
 export interface ConfigSection {
@@ -288,6 +289,40 @@ export async function stopSearch(
 }
 
 /**
+ * What "ejecutar ahora" answers with: what was promoted, and what it ended.
+ *
+ * `stopped` is empty when nothing was running, which is the difference between
+ * "empieza ahora" and "termina esa y empieza la tuya" — the only two things the
+ * button can honestly say. `paused` is here because this does not release the
+ * pause switch: a paused monitor told to search would be obeying two
+ * contradictory instructions.
+ */
+export interface RunNowResult {
+  ok: boolean
+  next_search: { item: string } | null
+  stopped: { item: string; marketplace: string | null }[]
+  paused: boolean
+  scraping: ScrapingState
+}
+
+/**
+ * Search one product now, ending whatever is running to get to it.
+ *
+ * The two requests below sent together, because that pair is what "ahora"
+ * means: the promotion says what runs next, and the stop is what makes "next"
+ * arrive in seconds instead of at the end of the pass. What it ends finishes
+ * the way the stop button ends a search — as if it had run out, browser kept,
+ * queue continued — so this is not a cancellation and the scraper stays in the
+ * state it was in.
+ */
+export async function runSearchNow(item: string): Promise<RunNowResult> {
+  return request<RunNowResult>('/api/scraper/search/run', {
+    method: 'POST',
+    json: { item },
+  })
+}
+
+/**
  * Put one product at the head of the queue. `null` hands the order back.
  *
  * Deliberately does not touch the search under way: the promise is the *next*
@@ -403,4 +438,32 @@ export function groupCsvUrl(item: string): string {
  */
 export async function runNow(): Promise<{ ok: boolean; message?: string }> {
   return request<{ ok: boolean; message?: string }>('/api/monitor/restart', { method: 'POST' })
+}
+
+/**
+ * Leer una página de producto y decir qué se encontró en ella.
+ *
+ * El paso "analizar página", antes de escribir nada en la configuración. La
+ * respuesta nombra la estrategia detrás de **cada campo**, y eso no es un
+ * detalle: un título publicado como JSON-LD y uno adivinado desde el `<h1>`
+ * valen distinto, y este es el único momento en que se le puede decir a alguien
+ * cuál de los dos está mirando.
+ *
+ * `skip` es lo que manda "reintentar extracción": las estrategias que
+ * produjeron el campo que el usuario marcó como incorrecto. Descartarlas hace
+ * hablar a la siguiente, en vez de volver a preguntar y recibir lo mismo.
+ *
+ * El servidor pide la página directamente, no con el navegador del scraper —
+ * ese le pertenece al hilo que scrapea. Una página que se arma entera en
+ * JavaScript vuelve vacía acá, y eso **no** impide crear el seguimiento: al
+ * crearlo, el monitor la lee con el navegador de verdad.
+ */
+export async function analyzeTrackedPage(
+  url: string,
+  skip: string[] = [],
+): Promise<Analysis> {
+  return request<Analysis>('/api/track/analyze', {
+    method: 'POST',
+    json: { url, skip },
+  })
 }

@@ -285,7 +285,96 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
           </div>
         )}
 
+        {/* Qué se avisa, antes de cuándo y cuánto. El orden importa: las dos
+            preguntas de abajo describen un mensaje que solo existe si alguna
+            de estas tres está encendida. */}
         <div className="form-grid">
+          <Field
+            label="Qué avisar"
+            wide
+            hint={
+              <>
+                Cada casilla es un <strong>motivo</strong> por el que puede salir un mensaje. En
+                todos los casos vale la misma regla: solo se avisan publicaciones que pasaron
+                todos los filtros activos de la búsqueda.
+              </>
+            }
+          >
+            <label className="checkbox checkbox--described">
+              <input
+                type="checkbox"
+                checked={config.alerts.notifyNew}
+                disabled={saving}
+                onChange={(event) => {
+                  const on = event.target.checked
+                  void run(
+                    () => config.saveAlerts({ ...config.alerts, notifyNew: on }),
+                    on
+                      ? 'Se avisarán las publicaciones nuevas.'
+                      : 'Ya no se avisarán las publicaciones nuevas.',
+                  ).then(setAlertsError)
+                }}
+              />
+              <span>
+                Enviar todas las publicaciones nuevas
+                <small>
+                  Una publicación que no existía antes en la caché. Se avisa una sola vez: una vez
+                  avisada como nueva, no vuelve a serlo. Es lo que el monitor hizo siempre.
+                </small>
+              </span>
+            </label>
+            <label className="checkbox checkbox--described">
+              <input
+                type="checkbox"
+                checked={config.alerts.notifyPriceDrop}
+                disabled={saving}
+                onChange={(event) => {
+                  const on = event.target.checked
+                  void run(
+                    () => config.saveAlerts({ ...config.alerts, notifyPriceDrop: on }),
+                    on
+                      ? 'Se avisará cuando una publicación ya conocida baje de precio.'
+                      : 'Ya no se avisarán las bajadas de precio.',
+                  ).then(setAlertsError)
+                }}
+              />
+              <span>
+                Avisar cuando una publicación conocida baje de precio
+                <small>
+                  Se compara contra el precio que tenía la última vez que te avisamos de ella, no
+                  contra el tachado del vendedor. El mensaje lleva el precio anterior, el nuevo, la
+                  diferencia y el porcentaje.
+                </small>
+              </span>
+            </label>
+            <label className="checkbox checkbox--described">
+              <input
+                type="checkbox"
+                checked={config.alerts.notifyTopListing}
+                disabled={saving}
+                onChange={(event) => {
+                  const on = event.target.checked
+                  void run(
+                    () => config.saveAlerts({ ...config.alerts, notifyTopListing: on }),
+                    on
+                      ? 'Se avisará cada vez que aparezca un nuevo precio más bajo.'
+                      : 'Ya no se avisará el top 1.',
+                  ).then(setAlertsError)
+                }}
+              />
+              <span>
+                Avisarme cuando aparezca el precio más bajo (top 1)
+                <small>
+                  Es el único aviso que no habla de <em>una</em> publicación sino de la búsqueda
+                  entera: “lo más barato que hay ahora son $359.990”. Se revisa al terminar cada
+                  búsqueda y cada ciclo de revisión, y solo sale cuando el número{' '}
+                  <strong>baja</strong> — otra publicación al mismo precio no es noticia. Viene
+                  apagado porque es comportamiento nuevo.
+                </small>
+              </span>
+            </label>
+          </Field>
+
           <Field
             label="Notificaciones inmediatas"
             wide

@@ -78,10 +78,12 @@ describe('removing the last search', () => {
 
     expect(emptied.items).toEqual([])
     // The platforms are built in, so emptying the searches cannot empty them:
-    // both are still on offer for the next search.
+    // every one of them is still on offer for the next search.
     expect(emptied.marketplaces.map((marketplace) => marketplace.name)).toEqual([
       'facebook',
       'mercadolibre',
+      'lider',
+      'sodimac',
     ])
   })
 

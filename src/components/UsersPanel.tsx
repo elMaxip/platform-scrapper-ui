@@ -10,6 +10,7 @@ import type { UserDraft } from '../lib/users'
 import { CHANNELS, configuredChannels, emptyUser, validateUser } from '../lib/users'
 import { ChipSelect, Field, TagInput, TextInput } from './form'
 import { ConfirmDialog } from './ConfirmDialog'
+import { TemplateEditor } from './TemplateEditor'
 
 interface UsersPanelProps {
   users: UserDraft[]
@@ -212,6 +213,17 @@ export function UsersPanel({
                 />
               </Field>
             </div>
+          </details>
+
+          {/* Cerrado siempre, incluso al crear un usuario: escribir el texto
+              del aviso es lo último que alguien quiere hacer cuando todavía no
+              ha pegado el token del bot. */}
+          <details className="form-advanced">
+            <summary>Texto de los avisos</summary>
+            <TemplateEditor
+              templates={draft.templates}
+              onChange={(templates) => set('templates', templates)}
+            />
           </details>
 
           <div className="form-actions">

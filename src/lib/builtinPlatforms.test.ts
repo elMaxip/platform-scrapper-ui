@@ -50,6 +50,8 @@ describe('plataformas disponibles', () => {
     expect(model.marketplaces.map((marketplace) => marketplace.name)).toEqual([
       'facebook',
       'mercadolibre',
+      'lider',
+      'sodimac',
     ])
   })
 
@@ -60,6 +62,8 @@ describe('plataformas disponibles', () => {
     expect(model.marketplaces.map((marketplace) => marketplace.name)).toEqual([
       'facebook',
       'mercadolibre',
+      'lider',
+      'sodimac',
     ])
   })
 
@@ -70,6 +74,8 @@ describe('plataformas disponibles', () => {
     expect(model.marketplaces.map((marketplace) => marketplace.name)).toEqual([
       'facebook',
       'mercadolibre',
+      'lider',
+      'sodimac',
       'houston',
     ])
   })
@@ -77,10 +83,42 @@ describe('plataformas disponibles', () => {
   it('una búsqueda nueva las ofrece todas', () => {
     const model = readConfig(file('# vacío\n'))
     const draft = draftFor(model, null)
-    expect(Object.keys(draft.platforms).sort()).toEqual(['facebook', 'mercadolibre'])
+    expect(Object.keys(draft.platforms).sort()).toEqual([
+      'facebook',
+      'lider',
+      'mercadolibre',
+      'sodimac',
+    ])
     // Facebook viene marcada; el resto se elige.
     expect(draft.platforms.facebook.enabled).toBe(true)
     expect(draft.platforms.mercadolibre.enabled).toBe(false)
+    expect(draft.platforms.lider.enabled).toBe(false)
+  })
+
+  it('una tienda sin sección propia está apagada, sea la búsqueda nueva o vieja', () => {
+    // Un marketplace sin sección corre igual — así lo leyó siempre el monitor.
+    // Una tienda no: el backend solo la corre si existe `[item.<x>.<tienda>]`,
+    // así que mostrarla encendida sería mostrar algo que no pasa.
+    const model = readConfig(
+      file('[item.ps5]\nsearch_phrases = ["ps5"]\n\n[item.ps5.facebook]\nsearch_city = ["stgo"]\n'),
+    )
+    const draft = draftFor(model, 'ps5')
+    expect(draft.platforms.mercadolibre.enabled).toBe(true)
+    expect(draft.platforms.lider.enabled).toBe(false)
+    expect(draft.platforms.sodimac.enabled).toBe(false)
+  })
+
+  it('una tienda encendida se escribe con enabled = true', () => {
+    // Sin eso la sección quedaría vacía, se descartaría al guardar, y el
+    // interruptor diría "encendido" con un monitor que no busca ahí.
+    const model = readConfig(file('[item.ps5]\nsearch_phrases = ["ps5"]\n'))
+    const draft = draftFor(model, 'ps5')
+    draft.platforms.lider.enabled = true
+    const rewrite = itemContent(model, draft, 'ps5')
+    expect(rewrite.ok).toBe(true)
+    if (!rewrite.ok) return
+    expect(rewrite.content).toContain('[item.ps5.lider]')
+    expect(rewrite.content).toContain('enabled = true')
   })
 
   it('sabe en cuáles corre al menos una búsqueda', () => {

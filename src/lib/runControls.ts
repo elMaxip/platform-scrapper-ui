@@ -92,3 +92,26 @@ export function chosenNext(
   if (pending && now - pending.at < OPTIMISTIC_MS) return pending.key
   return null
 }
+
+/**
+ * Lo que se le dice a quien acaba de pedir “ejecutar ahora”.
+ *
+ * Tres frases distintas para tres cosas distintas, y la diferencia no es de
+ * redacción: la petición no libera el interruptor de pausa —un monitor pausado
+ * al que se le manda buscar estaría obedeciendo dos órdenes contrarias— y
+ * prometer “empieza ahora” ahí sería mentir hasta que alguien reanude. Igual
+ * con lo que se detuvo: si había algo corriendo, eso es lo primero que va a
+ * pasar y quien mira la pantalla tiene que verlo nombrado.
+ */
+export function runNowMessage(
+  item: string,
+  result: { paused: boolean; stopped: { item: string }[] },
+): string {
+  if (result.paused) {
+    return `“${item}” será la próxima búsqueda, pero el scraper está en pausa: empezará cuando lo reanudes.`
+  }
+  const ended = result.stopped.map((entry) => `“${entry.item}”`)
+  return ended.length
+    ? `Se termina ${ended.join(' y ')} en cuanto llegue a un punto seguro y empieza “${item}”.`
+    : `“${item}” empieza ahora.`
+}

@@ -41,6 +41,31 @@ export interface AlertsDraft {
   /** Send as each listing passes, rather than at the end of the search. */
   immediate: boolean
   /**
+   * Avisar de publicaciones nuevas: las que nadie ha visto todavía.
+   *
+   * Encendido, porque es exactamente lo que el monitor hizo siempre y un
+   * archivo escrito ayer tiene que seguir significando lo mismo. Apagarlo es
+   * para quien solo quiere enterarse del movimiento de precio de lo que ya
+   * conoce.
+   */
+  notifyNew: boolean
+  /**
+   * Avisar cuando una publicación ya conocida baja de precio.
+   *
+   * Encendido, por la misma razón.
+   */
+  notifyPriceDrop: boolean
+  /**
+   * Avisar cuando la publicación válida más barata de una búsqueda baja.
+   *
+   * Apagado, a diferencia de los otros dos: es comportamiento nuevo que manda
+   * mensajes que nadie pidió todavía, y el default honesto para eso es el
+   * silencio. Es un dato sobre la búsqueda entera, no sobre una publicación:
+   * puede volverse cierto porque apareció algo nuevo, porque bajaron un precio
+   * o porque se vendió quien tenía el récord y heredó el siguiente.
+   */
+  notifyTopListing: boolean
+  /**
    * Words of the seller's description a message carries.
    *
    * `null` is "no limit" — the setting switched off, which has to stay
@@ -52,6 +77,9 @@ export interface AlertsDraft {
 /** The keys this module owns inside `[monitor]`. */
 export const NOTIFY_IMMEDIATELY_KEY = 'notify_immediately'
 export const MAX_DESCRIPTION_WORDS_KEY = 'max_description_words'
+export const NOTIFY_NEW_KEY = 'notify_new'
+export const NOTIFY_PRICE_DROP_KEY = 'notify_price_drop'
+export const NOTIFY_TOP_LISTING_KEY = 'notify_top_listing'
 
 /**
  * The key this setting used to be, counted in lines.
@@ -66,7 +94,24 @@ export const RETIRED_DESCRIPTION_LINES_KEY = 'max_description_lines'
 export const DEFAULT_DESCRIPTION_WORDS = 25
 
 export function defaultAlerts(): AlertsDraft {
-  return { immediate: false, descriptionWords: DEFAULT_DESCRIPTION_WORDS }
+  return {
+    immediate: false,
+    descriptionWords: DEFAULT_DESCRIPTION_WORDS,
+    notifyNew: true,
+    notifyPriceDrop: true,
+    notifyTopListing: false,
+  }
+}
+
+/**
+ * Un interruptor de razón, tal como lo lee el monitor.
+ *
+ * Una clave que el archivo no menciona es el default, **no** `false`. Leerla
+ * como `false` es el error que dejaría mudo a un monitor cuyo archivo
+ * simplemente es anterior al ajuste.
+ */
+function readSwitch(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback
 }
 
 export function alertsFromFields(
@@ -78,6 +123,9 @@ export function alertsFromFields(
     // loader does with it: a key the file does not mention is the default.
     immediate: fields[NOTIFY_IMMEDIATELY_KEY] === true,
     descriptionWords: readWords(words),
+    notifyNew: readSwitch(fields[NOTIFY_NEW_KEY], true),
+    notifyPriceDrop: readSwitch(fields[NOTIFY_PRICE_DROP_KEY], true),
+    notifyTopListing: readSwitch(fields[NOTIFY_TOP_LISTING_KEY], false),
   }
 }
 
@@ -114,6 +162,12 @@ export function alertsToFields(
   return {
     [NOTIFY_IMMEDIATELY_KEY]: draft.immediate,
     [MAX_DESCRIPTION_WORDS_KEY]: draft.descriptionWords ?? 0,
+    // Las tres se escriben siempre, defaults incluidos, por la misma razón que
+    // las dos de arriba: deciden qué llega a un teléfono, y un archivo que las
+    // dice es uno cuyo comportamiento se puede leer de él.
+    [NOTIFY_NEW_KEY]: draft.notifyNew,
+    [NOTIFY_PRICE_DROP_KEY]: draft.notifyPriceDrop,
+    [NOTIFY_TOP_LISTING_KEY]: draft.notifyTopListing,
     // `undefined` deletes the key, which is the point: the file should not go
     // on carrying a setting that no longer does anything.
     [RETIRED_DESCRIPTION_LINES_KEY]: undefined,
@@ -122,6 +176,15 @@ export function alertsToFields(
 
 /** What the setting says, in one phrase, for the panel heading. */
 export function alertsSummary(draft: AlertsDraft): string {
+  // Sin ninguna razón encendida no hay nada más que decir: la frase sobre
+  // cuándo y cuánto describiría un mensaje que no va a salir.
+  const kinds = [
+    draft.notifyNew && 'nuevas',
+    draft.notifyPriceDrop && 'bajadas de precio',
+    draft.notifyTopListing && 'top 1',
+  ].filter(Boolean) as string[]
+  if (!kinds.length) return 'no se envía ningún aviso'
+
   const when = draft.immediate
     ? 'aviso apenas aparece cada publicación'
     : 'un aviso al terminar cada búsqueda'
@@ -131,5 +194,5 @@ export function alertsSummary(draft: AlertsDraft): string {
       : `con ${draft.descriptionWords} ${
           draft.descriptionWords === 1 ? 'palabra' : 'palabras'
         } de descripción`
-  return `${when}, ${how}`
+  return `${kinds.join(', ')} — ${when}, ${how}`
 }

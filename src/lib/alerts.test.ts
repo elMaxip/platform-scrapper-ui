@@ -1,16 +1,19 @@
-// Los dos ajustes de aviso: cuándo sale y cuánto lleva.
+// Los ajustes de aviso: qué se avisa, cuándo sale y cuánto lleva.
 //
-// Pure reading and writing of two `[monitor]` keys, which is the whole of what
-// this module does — the behaviour they describe belongs to the monitor and is
-// tested there. What matters here is that a file that says nothing reads as the
-// monitor's own defaults, that "sin límite" survives a round trip, and that the
-// write leaves the rest of the file alone.
+// Pure reading and writing of a handful of `[monitor]` keys, which is the whole
+// of what this module does — the behaviour they describe belongs to the monitor
+// and is tested there. What matters here is that a file that says nothing reads
+// as the monitor's own defaults, that "sin límite" survives a round trip, and
+// that the write leaves the rest of the file alone.
 
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_DESCRIPTION_WORDS,
   MAX_DESCRIPTION_WORDS_KEY,
   NOTIFY_IMMEDIATELY_KEY,
+  NOTIFY_NEW_KEY,
+  NOTIFY_PRICE_DROP_KEY,
+  NOTIFY_TOP_LISTING_KEY,
   alertsFromFields,
   alertsSummary,
   RETIRED_DESCRIPTION_LINES_KEY,
@@ -25,8 +28,34 @@ describe('leer', () => {
     expect(alertsFromFields({})).toEqual({
       immediate: false,
       descriptionWords: DEFAULT_DESCRIPTION_WORDS,
+      // Los dos motivos que el monitor ya tenía siguen encendidos; el nuevo no.
+      notifyNew: true,
+      notifyPriceDrop: true,
+      notifyTopListing: false,
     })
     expect(alertsFromFields({})).toEqual(defaultAlerts())
+  })
+
+  it('una clave ausente es el valor por defecto, no false', () => {
+    // El error que dejaría mudo a un monitor cuyo archivo es anterior al ajuste.
+    expect(alertsFromFields({ [NOTIFY_PRICE_DROP_KEY]: false }).notifyNew).toBe(true)
+    expect(alertsFromFields({}).notifyNew).toBe(true)
+  })
+
+  it('los tres motivos se leen del archivo', () => {
+    const draft = alertsFromFields({
+      [NOTIFY_NEW_KEY]: false,
+      [NOTIFY_PRICE_DROP_KEY]: false,
+      [NOTIFY_TOP_LISTING_KEY]: true,
+    })
+    expect(draft.notifyNew).toBe(false)
+    expect(draft.notifyPriceDrop).toBe(false)
+    expect(draft.notifyTopListing).toBe(true)
+  })
+
+  it('un valor que no es booleano no es una orden', () => {
+    expect(alertsFromFields({ [NOTIFY_NEW_KEY]: 'no' }).notifyNew).toBe(true)
+    expect(alertsFromFields({ [NOTIFY_TOP_LISTING_KEY]: 1 }).notifyTopListing).toBe(false)
   })
 
   it('solo un true explícito activa las notificaciones inmediatas', () => {
@@ -54,29 +83,39 @@ describe('leer', () => {
 })
 
 describe('escribir', () => {
-  it('escribe las dos claves siempre, valores por defecto incluidos', () => {
+  it('escribe todas las claves siempre, valores por defecto incluidos', () => {
     // Cambian lo que le llega al teléfono a alguien: un archivo que las dice
     // es un archivo cuyo comportamiento se puede leer en el archivo.
     expect(alertsToFields(defaultAlerts())).toEqual({
       [NOTIFY_IMMEDIATELY_KEY]: false,
       [MAX_DESCRIPTION_WORDS_KEY]: 25,
+      [NOTIFY_NEW_KEY]: true,
+      [NOTIFY_PRICE_DROP_KEY]: true,
+      [NOTIFY_TOP_LISTING_KEY]: false,
       [RETIRED_DESCRIPTION_LINES_KEY]: undefined,
     })
   })
 
   it('"sin límite" se escribe como 0', () => {
-    expect(alertsToFields({ immediate: true, descriptionWords: null })).toEqual({
+    expect(
+      alertsToFields({ ...defaultAlerts(), immediate: true, descriptionWords: null }),
+    ).toEqual({
       [NOTIFY_IMMEDIATELY_KEY]: true,
       [MAX_DESCRIPTION_WORDS_KEY]: 0,
+      [NOTIFY_NEW_KEY]: true,
+      [NOTIFY_PRICE_DROP_KEY]: true,
+      [NOTIFY_TOP_LISTING_KEY]: false,
       [RETIRED_DESCRIPTION_LINES_KEY]: undefined,
     })
   })
 
   it('lo escrito vuelve a leerse igual', () => {
     for (const draft of [
-      { immediate: false, descriptionWords: 25 },
-      { immediate: true, descriptionWords: 1 },
-      { immediate: true, descriptionWords: null },
+      defaultAlerts(),
+      { ...defaultAlerts(), immediate: true, descriptionWords: 1 },
+      { ...defaultAlerts(), immediate: true, descriptionWords: null },
+      { ...defaultAlerts(), notifyNew: false, notifyTopListing: true },
+      { ...defaultAlerts(), notifyNew: false, notifyPriceDrop: false, notifyTopListing: false },
     ]) {
       expect(alertsFromFields(alertsToFields(draft) as Record<string, unknown>)).toEqual(draft)
     }
@@ -84,16 +123,36 @@ describe('escribir', () => {
 })
 
 describe('el resumen', () => {
-  it('dice cuándo y cuánto', () => {
-    expect(alertsSummary({ immediate: false, descriptionWords: 25 })).toBe(
-      'un aviso al terminar cada búsqueda, con 25 palabras de descripción',
+  it('dice qué, cuándo y cuánto', () => {
+    expect(alertsSummary(defaultAlerts())).toBe(
+      'nuevas, bajadas de precio — un aviso al terminar cada búsqueda, con 25 palabras de descripción',
     )
-    expect(alertsSummary({ immediate: true, descriptionWords: 1 })).toBe(
-      'aviso apenas aparece cada publicación, con 1 palabra de descripción',
+    expect(alertsSummary({ ...defaultAlerts(), immediate: true, descriptionWords: 1 })).toBe(
+      'nuevas, bajadas de precio — aviso apenas aparece cada publicación, con 1 palabra de descripción',
     )
-    expect(alertsSummary({ immediate: false, descriptionWords: null })).toBe(
-      'un aviso al terminar cada búsqueda, con la descripción completa',
+    expect(alertsSummary({ ...defaultAlerts(), descriptionWords: null })).toBe(
+      'nuevas, bajadas de precio — un aviso al terminar cada búsqueda, con la descripción completa',
     )
+  })
+
+  it('nombra los motivos encendidos', () => {
+    expect(alertsSummary({ ...defaultAlerts(), notifyTopListing: true })).toContain(
+      'nuevas, bajadas de precio, top 1',
+    )
+    expect(alertsSummary({ ...defaultAlerts(), notifyNew: false })).toContain(
+      'bajadas de precio —',
+    )
+  })
+
+  it('sin ningún motivo no describe un mensaje que no va a salir', () => {
+    expect(
+      alertsSummary({
+        ...defaultAlerts(),
+        notifyNew: false,
+        notifyPriceDrop: false,
+        notifyTopListing: false,
+      }),
+    ).toBe('no se envía ningún aviso')
   })
 })
 
@@ -159,7 +218,11 @@ describe('el archivo', () => {
   it('agrega [monitor] cuando no existe y deja el resto intacto', () => {
     const file = fileOf('[item.ps5]\nsearch_phrases = "ps5"\n')
     const model = readConfig(file)
-    const rewrite = alertsContent(model, { immediate: true, descriptionWords: 3 })
+    const rewrite = alertsContent(model, {
+      ...defaultAlerts(),
+      immediate: true,
+      descriptionWords: 3,
+    })
 
     expect(rewrite.ok).toBe(true)
     if (!rewrite.ok) return
@@ -176,7 +239,11 @@ describe('el archivo', () => {
       '[monitor]\nsearch_interval = "30m"\nparallel_marketplaces = true\n\n[item.ps5]\nsearch_phrases = "ps5"\n',
     )
     const model = readConfig(file)
-    const rewrite = alertsContent(model, { immediate: true, descriptionWords: null })
+    const rewrite = alertsContent(model, {
+      ...defaultAlerts(),
+      immediate: true,
+      descriptionWords: null,
+    })
 
     expect(rewrite.ok).toBe(true)
     if (!rewrite.ok) return
@@ -190,7 +257,11 @@ describe('el archivo', () => {
     const model = readConfig(
       fileOf('[monitor]\nnotify_immediately = true\nmax_description_words = 2\n'),
     )
-    expect(model.alerts).toEqual({ immediate: true, descriptionWords: 2 })
+    expect(model.alerts).toEqual({
+      ...defaultAlerts(),
+      immediate: true,
+      descriptionWords: 2,
+    })
   })
 
   it('la clave vieja de líneas se borra del archivo al guardar', () => {
@@ -203,7 +274,7 @@ describe('el archivo', () => {
     // "5 palabras" no son la misma petición.
     expect(model.alerts.descriptionWords).toBe(25)
 
-    const rewrite = alertsContent(model, { immediate: false, descriptionWords: 25 })
+    const rewrite = alertsContent(model, { ...defaultAlerts(), descriptionWords: 25 })
     expect(rewrite.ok).toBe(true)
     if (!rewrite.ok) return
     expect(rewrite.content).not.toContain('max_description_lines')
