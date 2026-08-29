@@ -41,7 +41,7 @@ proxy de abajo: build multi-stage (Node compila, nginx sirve; la imagen final
 no tiene Node) y nginx reenvía `/api` y `/ws` al monitor. Las mismas dos
 razones valen ahí: mismo origen, y `/ws` necesita los encabezados `Upgrade`.
 
-`docker-compose.yml` levanta tres. **El navegador nunca habla con el monitor
+`docker-compose.yml` levanta cuatro. **El navegador nunca habla con el monitor
 directamente**: pide rutas relativas, así que todo va a quien sirvió la página.
 Dentro de un contenedor `localhost` es *ese* contenedor, así que el monitor se
 llama `monitor` (DNS de Compose). El puerto del monitor no se publica: lo único
@@ -52,13 +52,34 @@ del noVNC, que el monitor sirve desde su propio puerto. Sin ese tercero caían
 en el *fallback* de la SPA y devolvían `index.html`, o sea la app dentro de la
 app en vez de la vista del navegador.
 
-El tercer servicio es `tailscale`, y **comparte la red de `ui`, no al revés**
-(`network_mode: service:ui`). Es lo contrario de casi todos los ejemplos que
-circulan, y a propósito: probado, con una credencial inválida el contenedor
-mata su propio `tailscaled` y reinicia en bucle, y lo que comparta *su* red se
-queda sin conexión — con el orden habitual, una clave mal pegada tumbaba la
-interfaz **hasta en localhost**. Tailscale es una puerta extra, no un muro de
-carga.
+El tercer servicio es `tailscale`, y es **un servicio normal de la red de
+compose**: no comparte espacio de nombres con nadie. Las dos formas de
+compartirlo se probaron y las dos fallaron, cada una en un sentido:
+`network_mode: service:tailscale` en la `ui` —lo que hace casi todo ejemplo que
+circula— tumbaba la interfaz **hasta en localhost** cuando la credencial era
+mala, porque el contenedor mata su propio `tailscaled` y reinicia en bucle; y
+`network_mode: service:ui` en el tailscale, que fue el arreglo de eso, se ataba
+al **contenedor** que `ui` tenía en ese momento, por ID, así que cada
+recreación por watchtower dejaba el nodo sin red y sin decirlo. En la red de
+compose el destino del proxy es el *nombre* del servicio, que el DNS de Docker
+resuelve por conexión.
+
+La misma idea vale para la clave: `TS_AUTHKEY` se lee con `:-` y no con `:?`,
+porque `:?` falla en la **interpolación** —antes de crear ningún contenedor— y
+convertía una clave ausente en un `docker compose up` que no levantaba nada,
+monitor incluido. Tailscale es una puerta extra, no un muro de carga, y eso
+tiene que valer también para el parser.
+
+El cuarto es `watchtower`, y de él sale la única regla que hay que tener
+presente al tocar cualquiera de los dos repos: **los servicios se sirven de
+`image:`, no de `build:`** — `ghcr.io/elmaxip/marketplace-scrapper-latam` y
+`ghcr.io/elmaxip/platform-scrapper-ui`, ambas `:latest`, que watchtower
+refresca solo cada cinco minutos. Y esas imágenes las construye CI **solo al
+subir un tag `v*.*.*`**, nunca en un push a `main`. O sea que un commit no
+llega a Docker: hasta que no hay tag, `docker compose up` levanta la release
+anterior, y como los dos repos comparten la forma de la API hay que taggearlos
+**a la vez** o una imagen nueva habla con una vieja. Para probar el código
+local en su lugar hay que descomentar el bloque `build:` de `ui`.
 
 ### El proxy no es un detalle de comodidad
 
