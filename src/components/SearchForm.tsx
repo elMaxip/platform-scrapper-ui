@@ -425,12 +425,12 @@ function PlatformFields({ kind, draft, onChange, regions }: PlatformFieldsProps)
             {specOf(kind).keys.includes('max_pages_retail') && (
               <Field
                 label="Páginas de resultados"
-                hint="Unos 45 productos por página. Por defecto se lee una."
+                hint="Vacío recorre el catálogo hasta que la tienda no dé más. Un número lo corta ahí. Unos 45 productos por página."
               >
                 <TextInput
                   value={draft.max_pages_retail}
                   onChange={(value) => set('max_pages_retail', value)}
-                  placeholder="1"
+                  placeholder="todas"
                 />
               </Field>
             )}

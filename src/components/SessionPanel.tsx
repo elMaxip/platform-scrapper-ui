@@ -258,10 +258,24 @@ export function SessionPanel({ marketplaces, vncEnabled = false }: SessionPanelP
                           const result = await importSession(name, text)
                           setPaste({ ...paste, [name]: '' })
                           setOpen(null)
+                          // Two reasons to discard a cookie and they are not
+                          // the same thing: one is "esto no era de aquí" (a
+                          // mistake worth noticing) and the other is "esto es
+                          // de tu navegador, no tuyo" (working as intended).
+                          // Reporting them as one number would make the second
+                          // look like the first.
+                          const aside = [
+                            result.ignored > 0
+                              ? `${result.ignored} de otros sitios`
+                              : null,
+                            result.dropped > 0
+                              ? `${result.dropped} del control antibots del sitio`
+                              : null,
+                          ].filter(Boolean)
                           setNotice(
                             `${result.imported} cookies importadas a ${spec.label}` +
-                              (result.ignored > 0
-                                ? `; se descartaron ${result.ignored} de otros sitios.`
+                              (aside.length > 0
+                                ? `; se descartaron ${aside.join(' y ')}.`
                                 : '.'),
                           )
                           return fetchSessions()

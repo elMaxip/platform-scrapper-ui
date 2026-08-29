@@ -376,6 +376,16 @@ export interface ImportResult {
   imported: number
   /** Cookies that belonged to some other site and were dropped. */
   ignored: number
+  /**
+   * Cookies of this site's bot check, dropped on purpose.
+   *
+   * A different reason from `ignored`, which is why it is a different number:
+   * these did come from the right site. They are the browser's own device
+   * identity, and the one in an export belongs to the browser it came from —
+   * replaying it here would make the identity and the browser disagree. The
+   * monitor earns its own on the first page it is served.
+   */
+  dropped: number
   domains: string[]
   session: SessionInfo
 }
