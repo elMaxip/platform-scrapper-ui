@@ -51,7 +51,11 @@ export const TEMPLATE_VARIABLES: TemplateVariable[] = [
     description: '“in_stock” o “out_of_stock”, cuando la plataforma lo dice',
   },
   { name: 'marketplace', description: 'La plataforma: “Facebook Marketplace”, “Mercado Libre”…' },
-  { name: 'item', description: 'El nombre de la búsqueda que la encontró' },
+  {
+    name: 'item',
+    description:
+      'El nombre de la búsqueda que la encontró; en un seguimiento, el grupo al que pertenece, o su propio nombre si no está en ninguno',
+  },
   { name: 'seller', description: 'Quien vende, si la plataforma lo muestra' },
   { name: 'rating', description: 'El puntaje de la IA, de 1 a 5' },
   { name: 'verdict', description: 'El veredicto de la IA en una palabra' },

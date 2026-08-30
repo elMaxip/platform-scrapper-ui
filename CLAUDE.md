@@ -341,8 +341,27 @@ necesita un componente montado, el diseño está mal: la lógica debería estar 
   Ahora la ronda de revisión reporta las bajadas (`RefreshReport.drops`) y
   `_announce_price_drops` las avisa, al lado del top 1 y del stock bajo. “Más
   barato” se mide **contra lo último que se le dijo a ese usuario**, no contra
-  el snapshot guardado: a quien nunca se le avisó de esa publicación no se le
-  avisa ahora.
+  el snapshot guardado: a quien ya se le avisó a un precio que la publicación
+  todavía no bajó no se le repite.
+- **A quien no se le avisó nunca se le avisa igual, con el precio del store.**
+  Era un silencio, y el silencio era el error: en la caché de un usuario no se
+  escribe nada si no se le avisó, así que `notify_new = false` —justo lo que
+  pone quien solo quiere enterarse de las bajadas— dejaba a todas las
+  publicaciones sin precio de referencia y a `notify_price_drop` sin hacer
+  absolutamente nada. En un seguimiento es peor todavía: “no la conoce” es falso
+  por construcción, la dirección la pegó el usuario. Ahora vale el precio que la
+  publicación tenía antes de esa misma relectura (`PriceDrop.previous`), que
+  además viaja con el aviso para que pueda decir más barato **que qué**. El
+  motivo va forzado (`LISTING_DISCOUNTED`) porque una caché vacía se lee como
+  `NOT_NOTIFIED`, cuyo motivo es “nueva” — el interruptor que está apagado. No
+  puede inundar: en `report.drops` solo está lo que bajó en esa tanda, nunca la
+  cola atrasada.
+- **`{item}` dice el grupo cuando el seguimiento está en uno** (`_item_label`,
+  el mismo mapa del que sale `_top_scopes`). El nombre que el scraper le sella a
+  una página seguida es el slug que la interfaz armó con el título; el nombre
+  que el usuario eligió es el del grupo. Las búsquedas y los seguimientos sin
+  grupo no están en ese mapa, así que sus avisos se arman exactamente igual que
+  antes.
 - **El top 1 no habla de una publicación sino de la búsqueda entera**, así que
   no se puede deducir del caché de notificaciones: se calcula en `toplist.py`
   al terminar cada búsqueda y cada ciclo de revisión, y solo sale cuando el
