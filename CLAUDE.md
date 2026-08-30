@@ -135,7 +135,8 @@ Consecuencias que hay que respetar al tocar esto:
 ```
 [monitor]                     cuándo buscar, cómo revisar y qué avisar — global
 [marketplace.<name>]          cómo entrar a una plataforma (usuario/contraseña)
-[item.<name>]                 una búsqueda: producto, notificaciones, IA
+[item.<name>]                 una búsqueda: producto, notificaciones, IA y,
+                              si tiene una propia, cuándo corre ella
 [item.<name>.<marketplace>]   lo propio de esa plataforma: precio, ubicación,
                               filtros, target_price, excluded_price_patterns,
                               enabled, language
@@ -186,7 +187,9 @@ es el mismo objeto que lee el JavaScript del sitio.
 ### Módulos de `src/lib/`
 
 Uno por área del config, todos puros y todos con su `.test.ts` al lado:
-`searchConfig` (lo global de una búsqueda), `platforms`, `schedule`, `regions`,
+`searchConfig` (lo global de una búsqueda, su programación incluida),
+`platforms`, `schedule` (las tres claves, para la global y para la de una
+búsqueda), `regions`,
 `users`, `aiServices`, `targets` (precio objetivo vs. mercado), `updates` +
 `reviewSchedule` (revisión de publicaciones guardadas), `alerts` (qué se avisa,
 cuándo sale el aviso y cuántas **palabras** de descripción lleva), `groups`
@@ -221,6 +224,19 @@ necesita un componente montado, el diseño está mal: la lógica debería estar 
 
 ### Invariantes que no son obvias
 
+- **La programación es una sola pregunta con dos lugares donde responderla, y
+  no responder es una respuesta.** Las tres claves (`search_interval`,
+  `max_search_interval`, `start_at`) viven en `[monitor]` y valen para todo; una
+  `[item.*]` que escriba **cualquiera** de las tres se contesta sola y deja de
+  mirar la global entera. Es todo o nada por búsqueda, y lo que decide es que la
+  clave esté escrita, no su valor. Por eso apagar las tres casillas **borra** las
+  claves en vez de copiarle los valores globales: una copia dejaría de seguir a
+  `[monitor]` con exactamente el mismo aspecto que una búsqueda que sí lo sigue,
+  y el próximo cambio de la global la saltaría sin decirlo. Consecuencia directa:
+  `scheduleContent` —guardar la global— **no toca las secciones `[item.*]`**, y
+  una programación en un `[item.*]` ya no es deuda que migrar sino una búsqueda
+  con horario propio. Sí sigue siéndolo la de un `[marketplace.*]`: no es de
+  ninguna búsqueda en particular, así que al migrar pasa a ser la global.
 - **`matched` parte el grupo en dos.** `listings` son las que pasaron los
   filtros del monitor; `rejected` las que no. **Todos** los números del grupo
   (mínimo, promedio, máximo, cuántas hay, cuántas bajaron) se calculan solo con

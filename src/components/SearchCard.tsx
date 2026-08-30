@@ -4,6 +4,7 @@
 import { formatListingCount } from '../lib/format'
 import type { MarketplaceInfo } from '../lib/platforms'
 import { platformSummary, specOf } from '../lib/platforms'
+import { hasSchedule, scheduleSummary } from '../lib/schedule'
 import type { SearchDraft } from '../lib/searchConfig'
 import { Badge } from './ui'
 
@@ -80,6 +81,15 @@ export function SearchCard({
             <div>
               <dt>Notifica a</dt>
               <dd>{draft.notify.join(', ')}</dd>
+            </div>
+          )}
+          {/* Solo cuando es propia. Repetir la general en cada tarjeta la
+              convertiría en ruido y, peor, en algo que hay que mantener
+              sincronizado a ojo con Ajustes. */}
+          {hasSchedule(draft.schedule) && (
+            <div>
+              <dt>Programación propia</dt>
+              <dd>{scheduleSummary(draft.schedule)}</dd>
             </div>
           )}
           {draft.ai.length > 0 && (

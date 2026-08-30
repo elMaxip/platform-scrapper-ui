@@ -257,7 +257,6 @@ function globalDefaultsOf(marketplaceSections: ConfigSection[]): Record<string, 
 }
 
 function legacyReport(
-  sections: ConfigSection[],
   marketplaceSections: ConfigSection[],
   items: ItemGroup[],
 ): LegacyReport {
@@ -276,12 +275,12 @@ function legacyReport(
     })
     .map((section) => section.suffix)
 
-  const schedules = sections
-    .filter(
-      (section) =>
-        (section.prefix === 'item' || section.prefix === 'marketplace') &&
-        SCHEDULE_KEYS.some((key) => section.fields?.[key] !== undefined),
-    )
+  // Only the platform sections. A schedule on an `[item.*]` is that search's
+  // own and the form edits it in place; one on a `[marketplace.*]` still has
+  // nowhere to be shown, because it belongs to every search that runs there and
+  // to none of them in particular.
+  const schedules = marketplaceSections
+    .filter((section) => SCHEDULE_KEYS.some((key) => section.fields?.[key] !== undefined))
     .map((section) => section.name)
 
   const pinnedItems = items
@@ -343,7 +342,7 @@ export function readConfig(file: ConfigFile | null): ConfigModel {
       monitorSection?.fields?.[PARALLEL_MARKETPLACES_KEY] !== false,
     liveEdits: liveEditsFromFields(monitorSection?.fields ?? {}),
     alerts: alertsFromFields(monitorSection?.fields ?? {}),
-    legacy: legacyReport(sections, marketplaceSections, items),
+    legacy: legacyReport(marketplaceSections, items),
     globalDefaults: globalDefaultsOf(marketplaceSections),
     platformDefaults: Object.fromEntries(
       marketplaceSections.map((section) => [section.suffix, platformOwnedFields(section.fields)]),
@@ -642,13 +641,21 @@ export function alertsContent(
   return monitorContent(model, alertsToFields(draft))
 }
 
+/**
+ * The global schedule — the one every search uses unless it says otherwise.
+ *
+ * The `[item.*]` sections are deliberately left alone: a search that carries
+ * the three keys is overriding this one on purpose, and wiping those here would
+ * make "guardar la programación global" quietly delete every override in the
+ * file. The `[marketplace.*]` ones are still cleared, because a schedule there
+ * belongs to no search in particular and only ever answered the same question
+ * a second time.
+ */
 export function scheduleContent(model: ConfigModel, draft: ScheduleDraft): Rewrite {
   if (!model.file) return NOT_LOADED
   const edits: LineEdit[] = []
-  // One schedule, one place: whatever an item or a platform still says about
-  // it goes away in the same write.
   for (const section of model.sections) {
-    if (section.prefix !== 'item' && section.prefix !== 'marketplace') continue
+    if (section.prefix !== 'marketplace') continue
     const edit = dropKeysEdit(model.file.content, section.line_start, section.line_end, [
       ...SCHEDULE_KEYS,
     ])
@@ -920,10 +927,11 @@ export function migrationContent(model: ConfigModel): Rewrite {
 
   let pendingMonitor: string[] | null = null
   if (!model.schedule) {
-    const source = model.sections.find(
-      (section) =>
-        (section.prefix === 'marketplace' || section.prefix === 'item') &&
-        SCHEDULE_KEYS.some((key) => section.fields?.[key] !== undefined),
+    // A platform's schedule has no owner once the platform sections are gone,
+    // so it becomes the global one. An item's is not looked at: it is that
+    // search's own schedule and `itemEdits` above just wrote it back.
+    const source = model.marketplaceSections.find((section) =>
+      SCHEDULE_KEYS.some((key) => section.fields?.[key] !== undefined),
     )
     const found = source ? scheduleFromFields(source.fields ?? {}) : null
     if (found) {

@@ -9,7 +9,7 @@ import { useState } from 'react'
 import type { ConfigState } from '../hooks/useConfig'
 import type { Monitor } from '../hooks/useMonitor'
 import { specOf } from '../lib/platforms'
-import { DEFAULT_INTERVAL, DEFAULT_MAX_INTERVAL, scheduleSummary } from '../lib/schedule'
+import { DEFAULT_INTERVAL, DEFAULT_MAX_INTERVAL, hasSchedule, scheduleSummary } from '../lib/schedule'
 import type { SearchDraft } from '../lib/searchConfig'
 import type { TrackerDraft } from '../lib/trackers'
 import { trackerGroupNames, trackerSummary } from '../lib/trackers'
@@ -111,6 +111,13 @@ export function SearchesView({
     )
   }
 
+  // The global schedule in words, computed before the editor branch: it is
+  // what a search without one of its own runs on, so the form has to be able to
+  // name it too.
+  const schedule = config.schedule
+    ? scheduleSummary(config.schedule)
+    : `cada ${DEFAULT_INTERVAL} – ${DEFAULT_MAX_INTERVAL} (por defecto)`
+
   if (config.status === 'error' && config.error) {
     return <ErrorState error={config.error} onRetry={() => void config.reload()} />
   }
@@ -127,7 +134,7 @@ export function SearchesView({
           </h2>
           <p className="page-head__sub">
             Un producto, las plataformas donde buscarlo y qué preguntarle a cada una. Cuándo se
-            ejecuta lo decide la programación general.
+            ejecuta lo decide la programación general, salvo que le pongas una propia al final.
           </p>
         </header>
         <SearchForm
@@ -137,6 +144,7 @@ export function SearchesView({
           ais={config.aiServices.map((service) => service.name)}
           regions={config.regions}
           pricePatternSets={config.pricePatternSets}
+          globalSchedule={schedule}
           saving={saving}
           error={saveError}
           onSubmit={(draft) => void submit(draft)}
@@ -186,10 +194,6 @@ export function SearchesView({
     )
   }
 
-  const schedule = config.schedule
-    ? scheduleSummary(config.schedule)
-    : `cada ${DEFAULT_INTERVAL} – ${DEFAULT_MAX_INTERVAL} (por defecto)`
-
   return (
     <>
       <MonitorBar monitor={monitor} config={config} />
@@ -228,6 +232,9 @@ export function SearchesView({
           <div className="platform-row">
             <span className="platform-row__fact">Programación</span>
             <span className="chip">{schedule}</span>
+            {config.items.some((group) => hasSchedule(config.draftFor(group.name).schedule)) && (
+              <span className="chip chip--muted">algunas búsquedas tienen la suya</span>
+            )}
           </div>
         </div>
         <div className="summary__actions">

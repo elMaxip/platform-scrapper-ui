@@ -1,15 +1,25 @@
-// When the scraper runs — one answer, for the whole system.
+// When the scraper runs — asked once for everything, and again per search when
+// one search wants something else.
 //
-// This used to be asked once per platform (`[marketplace.*]`) and once per
-// product (`[item.*]`), which meant the same question had as many answers as
-// the file had sections. It is now a property of the monitor itself and lives
-// in `[monitor]`: `search_interval`, `max_search_interval` and `start_at`, the
-// same three keys the monitor already understood, just in one place.
-//
-// The monitor reads them as: an interval (fixed when only `search_interval` is
-// set, random between the two when both are) and, independently, a list of
+// The three keys are `search_interval`, `max_search_interval` and `start_at`,
+// and the monitor reads them as: an interval (fixed when only `search_interval`
+// is set, random between the two when both are) and, independently, a list of
 // times of day. Both can be on at once — a fixed schedule does not replace the
-// interval any more.
+// interval.
+//
+// They live in `[monitor]`, which is the answer for the whole system, and a
+// search may write the same three on its own `[item.*]` to answer differently.
+// **A search either has all of its schedule or none of it**: naming any one of
+// the three keys is what makes it its own, and naming none is what makes it
+// inherit. That is why turning every checkbox off erases the three keys instead
+// of copying the global values down — a copy would be a search that stopped
+// following `[monitor]` while looking exactly like one that still does, and the
+// next change to the global schedule would silently skip it.
+//
+// One platform section (`[marketplace.*]`) could carry them too, and still can
+// be read that way, but nothing writes there any more: it made the same
+// question have as many answers as the file had sections, with no way to tell
+// which one won.
 
 import type { ConfigSection } from '../api/config'
 import type { TomlValue } from './toml'
@@ -33,6 +43,21 @@ export const DEFAULT_MAX_INTERVAL = '1h'
 
 /** The keys this module owns, wherever they appear in the file. */
 export const SCHEDULE_KEYS = ['search_interval', 'max_search_interval', 'start_at'] as const
+
+/** No schedule of its own: what a search says to inherit the global one. */
+export function emptySchedule(): ScheduleDraft {
+  return { mode: 'off', interval: '', maxInterval: '', start_at: [] }
+}
+
+/**
+ * Whether this draft says anything at all.
+ *
+ * The one rule that resolves every ambiguity about what "propia" means: every
+ * checkbox off is not a schedule, it is the absence of one.
+ */
+export function hasSchedule(draft: ScheduleDraft): boolean {
+  return draft.mode !== 'off' || draft.start_at.some((entry) => entry.trim())
+}
 
 export function defaultSchedule(): ScheduleDraft {
   return {
@@ -139,6 +164,18 @@ function intervalSeconds(raw: string): number | null {
   const unit = match[2].toLowerCase()[0]
   const factor = unit === 's' ? 1 : unit === 'm' ? 60 : unit === 'h' ? 3600 : unit === 'd' ? 86400 : null
   return factor === null ? null : amount * factor
+}
+
+/**
+ * The same checks, for a schedule that is allowed not to exist.
+ *
+ * A search with nothing turned on is valid and means the global schedule; with
+ * anything turned on it has to be as complete and as consistent as the global
+ * one, so the rest is `validateSchedule` itself rather than a second copy of
+ * its rules.
+ */
+export function validateOwnSchedule(draft: ScheduleDraft): string | null {
+  return hasSchedule(draft) ? validateSchedule(draft) : null
 }
 
 export function validateSchedule(draft: ScheduleDraft): string | null {

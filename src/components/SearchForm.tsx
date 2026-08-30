@@ -1,16 +1,21 @@
 // The editor for one search.
 //
-// Three blocks, in the order the questions actually get asked:
+// Four blocks, in the order the questions actually get asked:
 //
 //   1. the product — what to look for, and what disqualifies a listing
 //   2. notifications and AI — who hears about it, and who judges it
 //   3. the platforms — which ones to search, and what each one is asked
+//   4. the schedule — only if this search runs on a rhythm of its own
 //
 // The first two are the same wherever the search runs, so they are asked once.
 // The third is a row per platform: a switch and a "Configurar" that opens only
-// the options that platform actually has. Nothing appears in two places, and
-// when the scraper runs is not asked here at all — that is one setting for the
-// whole system, in Ajustes.
+// the options that platform actually has. Nothing appears in two places.
+//
+// The fourth is last because it is the one question that usually has no answer:
+// the schedule is a setting for the whole system, in Ajustes, and this block is
+// an override. Every checkbox off — how it starts and how it stays — is not an
+// empty schedule but the absence of one, and the block says so by naming the
+// global schedule it is inheriting instead.
 
 import { useState } from 'react'
 import type { MarketplaceInfo, PlatformDraft, PlatformKind } from '../lib/platforms'
@@ -31,11 +36,13 @@ import {
   validatePlatformDraft,
 } from '../lib/platforms'
 import { PATTERN_EXAMPLES, compilePattern, describePattern } from '../lib/pricePatterns'
+import { hasSchedule } from '../lib/schedule'
 import type { PricePatternSetDraft } from '../lib/pricePatternSets'
 import { duplicatedPatterns, resolvePatterns } from '../lib/pricePatternSets'
 import type { RegionDraft } from '../lib/regions'
 import type { Choice, SearchDraft } from '../lib/searchConfig'
 import { CURRENCIES, RATINGS, validateDraft } from '../lib/searchConfig'
+import { SchedulePicker } from './ScheduleForm'
 import {
   ChipSelect,
   CityRowsEditor,
@@ -528,6 +535,8 @@ interface SearchFormProps {
   regions: RegionDraft[]
   /** Las listas de patrones de precios guardadas, para poder elegirlas. */
   pricePatternSets: PricePatternSetDraft[]
+  /** The global schedule in words, to name what this search inherits. */
+  globalSchedule: string
   saving: boolean
   /** The server's rejection message, when the last save was refused. */
   error: string | null
@@ -544,6 +553,7 @@ export function SearchForm({
   ais,
   regions,
   pricePatternSets,
+  globalSchedule,
   saving,
   error,
   onSubmit,
@@ -553,6 +563,9 @@ export function SearchForm({
   const [draft, setDraft] = useState<SearchDraft>(initial)
   const [localError, setLocalError] = useState<string | null>(null)
   const [openPlatform, setOpenPlatform] = useState<string | null>(null)
+  // Open when the search already has times, held here so unchecking the box
+  // and checking it again does not lose what was typed in between.
+  const [showTimes, setShowTimes] = useState(initial.schedule.start_at.length > 0)
 
   function set<K extends keyof SearchDraft>(key: K, value: SearchDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }))
@@ -565,6 +578,14 @@ export function SearchForm({
     }))
   }
 
+  /** Unchecking the times box drops them: an unread list is not a schedule. */
+  function scheduled(): SearchDraft {
+    return {
+      ...draft,
+      schedule: { ...draft.schedule, start_at: showTimes ? draft.schedule.start_at : [] },
+    }
+  }
+
   function submit() {
     const platformProblem = marketplaces
       .map((marketplace) => {
@@ -572,9 +593,10 @@ export function SearchForm({
         return platform ? validatePlatformDraft(platform, marketplace.kind, CURRENCIES) : null
       })
       .find(Boolean)
-    const problem = validateDraft(draft) || platformProblem || null
+    const next = scheduled()
+    const problem = validateDraft(next) || platformProblem || null
     setLocalError(problem)
-    if (!problem) onSubmit(draft)
+    if (!problem) onSubmit(next)
   }
 
   return (
@@ -903,6 +925,34 @@ export function SearchForm({
             )
           })}
         </div>
+      </fieldset>
+
+
+      <fieldset className="form-group">
+        <legend className="form-group__title">Programación de esta búsqueda</legend>
+        <p className="form-note">
+          Normalmente no hace falta tocar nada: esta búsqueda corre con la programación general
+          (<strong>{globalSchedule}</strong>), la misma que todas. Enciende algo aquí solo si
+          quieres que esta corra a otro ritmo — entonces se usa <em>únicamente</em> lo de abajo y
+          la general deja de aplicarle. Apagarlo todo la devuelve a la general, sin copiarle
+          ningún valor.
+        </p>
+
+        <SchedulePicker
+          draft={draft.schedule}
+          onChange={(schedule) => set('schedule', schedule)}
+          showTimes={showTimes}
+          onShowTimes={setShowTimes}
+          fixedHint="Busca este producto cada tanto tiempo, siempre el mismo."
+          randomHint="Antes de cada búsqueda se sortea un tiempo entre el mínimo y el máximo, así el ritmo no es siempre el mismo."
+          timesHint="Busca además a horas exactas del día. Se puede combinar con cualquiera de los dos intervalos, o usarse solo."
+        />
+
+        <p className="form-note">
+          {hasSchedule({ ...draft.schedule, start_at: showTimes ? draft.schedule.start_at : [] })
+            ? 'Esta búsqueda tiene programación propia: ignora la general.'
+            : `Sin programación propia: usa la general (${globalSchedule}).`}
+        </p>
       </fieldset>
 
       <div className="form-actions">

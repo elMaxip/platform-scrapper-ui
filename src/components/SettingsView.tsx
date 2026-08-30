@@ -12,7 +12,7 @@ import type { ConfigState } from '../hooks/useConfig'
 import { alertsSummary } from '../lib/alerts'
 import { DEFAULT_FACEBOOK_LANGUAGE, specOf } from '../lib/platforms'
 import { reviewSummary } from '../lib/reviewSchedule'
-import { DEFAULT_INTERVAL, DEFAULT_MAX_INTERVAL, scheduleSummary } from '../lib/schedule'
+import { DEFAULT_INTERVAL, DEFAULT_MAX_INTERVAL, hasSchedule, scheduleSummary } from '../lib/schedule'
 import { updatesSummary } from '../lib/updates'
 import { AiServicesPanel } from './AiServicesPanel'
 import { PricePatternsPanel } from './PricePatternsPanel'
@@ -43,6 +43,12 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
     return <ErrorState error={config.error} onRetry={() => void config.reload()} />
   }
   if (config.status === 'loading') return <SkeletonGrid count={2} />
+
+  // Las búsquedas que no hacen caso a la programación de abajo. Sin esta lista
+  // la pantalla afirmaría que lo de abajo es lo que corre, y para algunas no.
+  const ownSchedules = config.items
+    .map((group) => group.name)
+    .filter((name) => hasSchedule(config.draftFor(name).schedule))
 
   /** Run one config write, turning its outcome into a message. */
   async function run(
@@ -87,11 +93,15 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
               <> (en {config.legacy.marketplaces.map((name) => `[marketplace.${name}]`).join(', ')})</>
             )}
             {config.legacy.schedules.length > 0 && (
-              <>, y programaciones propias en {config.legacy.schedules.length} sección(es)</>
+              <>
+                , y una programación en {config.legacy.schedules.length} sección(es) de plataforma
+              </>
             )}
             . Mientras estén ahí, el mismo dato existe en dos lugares. Al moverlos, cada búsqueda
-            queda escrita con lo que hoy realmente usa —lo que heredaba pasa a ser suyo— y las
-            programaciones sueltas se reemplazan por la de arriba, que vale para todo.
+            queda escrita con lo que hoy realmente usa —lo que heredaba pasa a ser suyo— y la
+            programación de una plataforma pasa a ser la general: no es de ninguna búsqueda en
+            particular, así que no hay a cuál dársela. Las programaciones propias de las
+            búsquedas no se tocan.
           </p>
           <div className="form-actions form-actions--start">
             <button
@@ -114,15 +124,23 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
       <section className="panel">
         <h3 className="panel__title">Programación del scraping</h3>
         <p className="panel__text">
-          Cuándo busca el monitor. Es una sola configuración para todas las búsquedas y todas las
-          plataformas — en marcha ahora:{' '}
+          Cuándo busca el monitor. Vale para todas las búsquedas y todas las plataformas — en
+          marcha ahora:{' '}
           <strong>
             {config.schedule
               ? scheduleSummary(config.schedule)
               : `cada ${DEFAULT_INTERVAL} – ${DEFAULT_MAX_INTERVAL} (al azar, por defecto)`}
           </strong>
-          .
+          . Una búsqueda puede llevarle la contraria poniéndose la suya, en su propio formulario;
+          guardar esto no le cambia nada a las que ya la tienen.
         </p>
+        {ownSchedules.length > 0 && (
+          <p className="panel__text">
+            No la usan: <strong>{ownSchedules.join(', ')}</strong> — cada una corre con la
+            programación que tiene escrita. Para devolverlas a esta, apaga las tres casillas en
+            la búsqueda.
+          </p>
+        )}
         <ScheduleForm
           key={config.file?.mtime ?? 'schedule'}
           initial={config.schedule}

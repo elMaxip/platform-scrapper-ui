@@ -3,8 +3,12 @@
 // A search has exactly two global parts — the product itself and the
 // notifications/AI that judge what was found — and then one block per platform
 // it runs on (`platforms.ts`). Nothing is asked twice: a filter only one
-// marketplace understands is not here, and when the scraper runs is not here
-// either (that is the system's schedule, `schedule.ts`).
+// marketplace understands is not here.
+//
+// When the scraper runs is asked here, but only as an override: the schedule is
+// the system's (`schedule.ts`, `[monitor]`), and a search carries one of its own
+// only when somebody turned a checkbox on for it. An empty `schedule` is the
+// normal state and means "the global one" — see `emptySchedule`.
 //
 // Every option maps to the monitor's own config schema — `ItemConfig` and
 // `MarketItemCommonConfig` in marketplace.py — and an option this file does not
@@ -13,7 +17,14 @@
 import type { ConfigSection } from '../api/config'
 import type { PlatformDraft } from './platforms'
 import { PLATFORM_KEYS } from './platforms'
-import { SCHEDULE_KEYS } from './schedule'
+import type { ScheduleDraft } from './schedule'
+import {
+  SCHEDULE_KEYS,
+  emptySchedule,
+  scheduleFromFields,
+  scheduleToFields,
+  validateOwnSchedule,
+} from './schedule'
 import type { TomlValue } from './toml'
 
 // Re-exported so the many callers that ask a search form for its currency
@@ -90,6 +101,16 @@ export interface SearchDraft {
    * runs there at all.
    */
   platforms: Record<string, PlatformDraft>
+  /**
+   * Cuándo corre *esta* búsqueda, cuando corre distinto del resto.
+   *
+   * `emptySchedule()` —todo apagado— no es una programación vacía: es la
+   * ausencia de una, y significa la global. Se guarda así, sin las tres claves,
+   * y no copiando los valores globales al ítem: una copia dejaría de seguir a
+   * `[monitor]` con exactamente el mismo aspecto que una búsqueda que sí lo
+   * sigue.
+   */
+  schedule: ScheduleDraft
   /** Keys this form does not manage, carried through untouched on save. */
   extras: Record<string, TomlValue>
 }
@@ -119,10 +140,14 @@ export const GLOBAL_KEYS = [
  * They are read (so an existing search keeps its settings and shows them where
  * they now live) and never written back at this level: the platform ones move
  * into each platform's section — `language` among them, since a search's
- * Facebook language is per platform now — the schedule ones into `[monitor]`,
- * and `marketplace` is replaced by the per-platform switch.
+ * Facebook language is per platform now — and `marketplace` is replaced by the
+ * per-platform switch.
+ *
+ * The schedule keys are *not* here any more, and that is the whole change: an
+ * item that names them is not an old file to migrate, it is a search with a
+ * schedule of its own.
  */
-export const MOVED_KEYS = [...PLATFORM_KEYS, ...SCHEDULE_KEYS, 'marketplace']
+export const MOVED_KEYS = [...PLATFORM_KEYS, 'marketplace']
 
 export function emptyDraft(name = ''): SearchDraft {
   return {
@@ -143,6 +168,7 @@ export function emptyDraft(name = ''): SearchDraft {
     extra_prompt: '',
     rating_prompt: '',
     platforms: {},
+    schedule: emptySchedule(),
     extras: {},
   }
 }
@@ -178,11 +204,12 @@ export function draftFromSection(section: ConfigSection): SearchDraft {
   draft.prompt = asText(fields.prompt)
   draft.extra_prompt = asText(fields.extra_prompt)
   draft.rating_prompt = asText(fields.rating_prompt)
+  draft.schedule = scheduleFromFields(fields) ?? emptySchedule()
 
   // `enabled` is the exception among the moved keys: on an item it disables
   // the whole search, which this form has no control for, so it stays an extra
   // and is written back untouched rather than being pushed into a platform.
-  const known = new Set([...GLOBAL_KEYS, ...MOVED_KEYS, 'name'])
+  const known = new Set([...GLOBAL_KEYS, ...MOVED_KEYS, ...SCHEDULE_KEYS, 'name'])
   known.delete('enabled')
   for (const [key, value] of Object.entries(fields)) {
     if (known.has(key)) continue
@@ -258,6 +285,12 @@ export function toSectionFields(draft: SearchDraft): Record<string, TomlValue | 
   fields.extra_prompt = textOrUndefined(draft.extra_prompt)
   fields.rating_prompt = textOrUndefined(draft.rating_prompt)
 
+  // Last, and always: `scheduleToFields` returns an explicit `undefined` for
+  // each of the three keys it does not set, which is what erases a schedule
+  // that was turned off. Merging it earlier would let a stale copy in `extras`
+  // survive the erasure.
+  Object.assign(fields, scheduleToFields(draft.schedule))
+
   return fields
 }
 
@@ -273,5 +306,5 @@ export function validateDraft(draft: SearchDraft): string | null {
   if (!Object.values(draft.platforms).some((platform) => platform.enabled)) {
     return 'Elige al menos una plataforma donde buscar.'
   }
-  return null
+  return validateOwnSchedule(draft.schedule)
 }
