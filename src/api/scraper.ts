@@ -240,19 +240,92 @@ export interface CpuReading extends Reading {
 
 export interface MemoryReading extends Reading {
   percent?: number
-  /** Bytes. */
+  /** Bytes. The ceiling actually in force — the cgroup limit when there is one. */
   total?: number
   used?: number
   free?: number
+  /**
+   * `cgroup` when a container limit is lower than the machine's RAM.
+   *
+   * `/proc/meminfo` knows nothing about cgroups, so a container capped at 4 GB
+   * on a 64 GB host reports 64 GB and looks healthy right up to the moment the
+   * kernel kills it. When this is set, `total` is the cap and `machine_total`
+   * is what the machine has.
+   */
+  limited_by?: 'cgroup' | null
+  machine_total?: number
 }
 
 export interface DiskReading extends Reading {
-  /** The volume measured: the one holding the monitor's data. */
+  /** The volume measured. */
   path?: string
+  /**
+   * `host` when the real machine's filesystem was mounted in, `data` when it
+   * is the one holding the monitor's own directory.
+   *
+   * The difference matters inside a container: its own filesystem on Docker
+   * Desktop is a sparse virtual disk that advertises a terabyte it does not
+   * have, and reports free space right up until the real disk fills.
+   */
+  measures?: 'host' | 'data'
   total?: number
   used?: number
   free?: number
   percent?: number
+}
+
+/** One temperature the hardware was willing to report. */
+export interface TemperatureSensor {
+  /** A person's name for the part: `CPU`, `SSD NVMe`, `GPU`. */
+  component: string
+  /** The kernel driver behind it, e.g. `k10temp`. */
+  chip: string
+  label: string
+  celsius: number
+  /** Thresholds the driver reported — never invented here. Null when it gave none. */
+  high: number | null
+  critical: number | null
+}
+
+export interface TemperatureReading extends Reading {
+  sensors?: TemperatureSensor[]
+}
+
+/** One drive's SMART report. */
+export interface DriveHealth {
+  device: string
+  model: string
+  /** The drive's own verdict. Null when it did not give one — never assumed true. */
+  passed: boolean | null
+  /**
+   * Percentage of the drive's rated endurance spent: 0 is new, 100 is used up.
+   *
+   * Null on a spinning disk, which has no such figure and is not thereby
+   * unhealthy.
+   */
+  life_used: number | null
+  /** Spare blocks left, as a percentage. NVMe only. */
+  spare_available: number | null
+  power_on_hours: number | null
+  celsius: number | null
+}
+
+export interface DiskHealthReading extends Reading {
+  drives?: DriveHealth[]
+}
+
+/**
+ * Which machine the readings describe.
+ *
+ * `host` outside a container; `container` inside one on Linux, where the
+ * kernel is the host's and the numbers are its own; `vm` on Docker Desktop for
+ * Windows, where the kernel belongs to a virtual machine and the real host is
+ * on the other side of a hypervisor with no `/proc` to read.
+ */
+export interface MachineInfo {
+  kind: 'host' | 'container' | 'vm'
+  name: string
+  platform: string
 }
 
 export interface GpuCard {
@@ -315,10 +388,16 @@ export interface ResourceState {
   at?: number
   host?: string
   platform?: string
+  /** Which machine these describe. Absent on an older monitor. */
+  machine?: MachineInfo
   cpu?: CpuReading
   memory?: MemoryReading
   disk?: DiskReading
   gpu?: GpuReading
+  /** Every temperature the hardware exposes — often none, which is not a fault. */
+  temperatures?: TemperatureReading
+  /** SMART wear and verdict per drive. Needs device access, so usually absent. */
+  disk_health?: DiskHealthReading
   process?: ProcessReading
   browsers: BrowserInventory
   /** Set when the sampler itself failed, which is not the same as a metric being off. */

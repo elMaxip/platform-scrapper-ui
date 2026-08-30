@@ -13,10 +13,14 @@ import type {
   BrowserInventory,
   CpuReading,
   DiskReading,
+  DriveHealth,
   GpuReading,
+  MachineInfo,
   MemoryReading,
   ProcessReading,
   ResourceState,
+  TemperatureReading,
+  TemperatureSensor,
 } from '../api/scraper'
 
 /** Cuándo un porcentaje deja de ser normal, y cuándo es un problema. */
@@ -104,10 +108,18 @@ export function memoryMetric(reading: MemoryReading | undefined): Metric {
       available: false,
     }
   }
+  // Un tope de cgroup por debajo de la RAM de la máquina es el número que de
+  // verdad decide si el proceso vive, así que se dice cuál es y de dónde sale.
+  // "8 GB" queriendo decir "la máquina tiene 64 y podemos usar 8" es una frase
+  // distinta de "la máquina tiene 8".
+  const capped = reading.limited_by === 'cgroup'
+  const hint = `${formatBytes(reading.used)} de ${formatBytes(reading.total)} · quedan ${formatBytes(reading.free)}`
   return {
     label: 'RAM',
     value: formatPercent(reading.percent),
-    hint: `${formatBytes(reading.used)} de ${formatBytes(reading.total)} · quedan ${formatBytes(reading.free)}`,
+    hint: capped
+      ? `${hint} · límite del contenedor, la máquina tiene ${formatBytes(reading.machine_total)}`
+      : hint,
     percent: reading.percent ?? null,
     available: true,
   }
@@ -123,12 +135,16 @@ export function diskMetric(reading: DiskReading | undefined): Metric {
       available: false,
     }
   }
+  // Qué volumen es la mitad de la respuesta. Dentro de un contenedor sin el
+  // disco del host montado, `data` es su propio filesystem — en Docker Desktop
+  // un disco virtual disperso que anuncia un terabyte que no tiene y dice que
+  // sobra espacio hasta que el disco real se llena.
+  const scope =
+    reading.measures === 'host' ? 'disco del equipo' : `en ${reading.path ?? '—'}`
   return {
     label: 'Disco',
     value: formatPercent(reading.percent),
-    // Qué volumen es la mitad de la respuesta: es el que guarda el caché de
-    // publicaciones, los perfiles del navegador y el propio config.
-    hint: `quedan ${formatBytes(reading.free)} de ${formatBytes(reading.total)} en ${reading.path ?? '—'}`,
+    hint: `quedan ${formatBytes(reading.free)} de ${formatBytes(reading.total)} · ${scope}`,
     percent: reading.percent ?? null,
     available: true,
   }
@@ -199,6 +215,109 @@ export function processMetric(reading: ProcessReading | undefined): Metric {
     percent: null,
     available: true,
   }
+}
+
+
+/**
+ * De qué máquina hablan las lecturas, en una frase.
+ *
+ * Existe porque "la máquina donde corre el scraper" deja de ser inequívoco en
+ * cuanto hay un contenedor: puede ser el host, su porción de él, o una máquina
+ * virtual entre ambos y el hardware. Un número sin decir de cuál de las tres
+ * salió es cómo alguien lee 7,7 GB en un equipo de 16 y concluye que la métrica
+ * está rota.
+ */
+export function machineSentence(machine: MachineInfo | undefined): string {
+  if (!machine) return ''
+  if (machine.kind === 'vm') {
+    // Docker Desktop en Windows. El kernel es el de la VM de WSL2 y Windows
+    // está del otro lado de un hipervisor: no hay `/proc` que leer, así que
+    // esto no es una limitación que se pueda arreglar montando algo.
+    return 'medido dentro de la máquina virtual de Docker — no son los recursos de Windows'
+  }
+  if (machine.kind === 'container') {
+    // En Linux `/proc` no está namespaced, así que estos SÍ son los del host.
+    return 'medido dentro del contenedor · CPU y RAM son las del equipo anfitrión'
+  }
+  return ''
+}
+
+/** Las temperaturas, agrupadas por componente y ordenadas de más caliente a menos. */
+export function temperatureRows(
+  reading: TemperatureReading | undefined,
+): { component: string; sensors: TemperatureSensor[]; hottest: number }[] {
+  if (!reading?.available || !reading.sensors?.length) return []
+  const groups = new Map<string, TemperatureSensor[]>()
+  for (const sensor of reading.sensors) {
+    const bucket = groups.get(sensor.component) ?? []
+    bucket.push(sensor)
+    groups.set(sensor.component, bucket)
+  }
+  return [...groups.entries()]
+    .map(([component, sensors]) => ({
+      component,
+      sensors: [...sensors].sort((a, b) => b.celsius - a.celsius),
+      hottest: Math.max(...sensors.map((sensor) => sensor.celsius)),
+    }))
+    .sort((a, b) => b.hottest - a.hottest)
+}
+
+/**
+ * Si una temperatura es normal, alta o crítica.
+ *
+ * Contra los umbrales que informó el **driver**, nunca contra números
+ * inventados acá: qué es "caliente" es una propiedad de la pieza — 85 °C es
+ * rutina en una GPU y una emergencia en un SSD. Sin umbral, no hay color: es
+ * más honesto que pintar de rojo algo que quizá está perfecto.
+ */
+export function temperatureLevel(sensor: TemperatureSensor): Level {
+  if (sensor.critical !== null && sensor.celsius >= sensor.critical) return 'alert'
+  if (sensor.high !== null && sensor.celsius >= sensor.high) return 'warn'
+  return 'ok'
+}
+
+export function formatCelsius(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
+  return `${Math.round(value)} °C`
+}
+
+/**
+ * Las horas encendido, en la unidad en que se entienden.
+ *
+ * Un disco de servidor llega a 40.000 horas y "40000 h" no le dice nada a
+ * nadie; "4,6 años" sí.
+ */
+export function formatPowerOnHours(hours: number | null | undefined): string {
+  if (hours === null || hours === undefined || !Number.isFinite(hours)) return '—'
+  if (hours < 48) return `${Math.round(hours)} h`
+  const days = hours / 24
+  if (days < 365) return `${Math.round(days)} días`
+  return `${(days / 365).toFixed(1)} años`
+}
+
+/** Lo que le queda de vida a un disco, en palabras. */
+export function driveLifeSentence(drive: DriveHealth): string {
+  if (drive.life_used === null) {
+    // Un disco mecánico no publica desgaste y no por eso está enfermo. Decir
+    // "0%" ahí sería inventar; decir "sin dato" es lo que pasa de verdad.
+    return 'sin dato de desgaste'
+  }
+  const left = Math.max(0, 100 - drive.life_used)
+  return `${Math.round(left)}% de vida restante`
+}
+
+/**
+ * El nivel de un disco: la peor de las dos cosas que informa.
+ *
+ * El veredicto propio del disco manda — un SMART en FAILED es una alarma por
+ * mucho que le quede desgaste nominal — y por debajo va el desgaste.
+ */
+export function driveLevel(drive: DriveHealth): Level {
+  if (drive.passed === false) return 'alert'
+  if (drive.life_used === null) return 'ok'
+  if (drive.life_used >= 90) return 'alert'
+  if (drive.life_used >= 75) return 'warn'
+  return 'ok'
 }
 
 /** Las seis lecturas, en el orden en que se muestran. */

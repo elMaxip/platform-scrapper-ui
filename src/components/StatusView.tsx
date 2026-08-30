@@ -21,7 +21,12 @@
 import type { ConfigState } from '../hooks/useConfig'
 import type { Logs } from '../hooks/useLogs'
 import type { Monitor } from '../hooks/useMonitor'
-import type { ScraperState, ScraperSearch } from '../api/scraper'
+import type {
+  DiskHealthReading,
+  ScraperSearch,
+  ScraperState,
+  TemperatureReading,
+} from '../api/scraper'
 import type { ApiError } from '../api/client'
 import { formatDateTime, formatFuture, formatPast, formatRelative } from '../lib/format'
 import { NOVNC_URL } from '../lib/novnc'
@@ -38,7 +43,18 @@ import {
   priceBandOf,
   queryOf,
 } from '../lib/scraperState'
-import { levelOf, metricsOf, sampleAgeSentence } from '../lib/resources'
+import {
+  driveLevel,
+  driveLifeSentence,
+  formatCelsius,
+  formatPowerOnHours,
+  levelOf,
+  machineSentence,
+  metricsOf,
+  sampleAgeSentence,
+  temperatureLevel,
+  temperatureRows,
+} from '../lib/resources'
 import { describeBackend, describeUi } from '../lib/version'
 import { ConfigViewer } from './ConfigViewer'
 import { LogConsole } from './LogConsole'
@@ -547,6 +563,13 @@ function ResourcesPanel({ resources }: { resources: ScraperState['resources'] })
         <span className="panel__text--dim">{sampleAgeSentence(resources)}.</span>
       </p>
 
+      {machineSentence(resources.machine) && (
+        // De qué máquina hablan los números. Sin esto, alguien lee 7,7 GB en un
+        // equipo de 16 y concluye que la métrica está rota — cuando lo que pasa
+        // es que está midiendo bien otra máquina.
+        <p className="notice notice--machine">{machineSentence(resources.machine)}</p>
+      )}
+
       <div className="facts">
         {metrics.map((metric) => (
           <div className="fact" key={metric.label}>
@@ -577,6 +600,9 @@ function ResourcesPanel({ resources }: { resources: ScraperState['resources'] })
         ))}
       </div>
 
+      <TemperaturesBlock reading={resources.temperatures} />
+      <DriveHealthBlock reading={resources.disk_health} />
+
       {resources.host && (
         <p className="panel__text panel__text--dim">
           {resources.host}
@@ -584,6 +610,112 @@ function ResourcesPanel({ resources }: { resources: ScraperState['resources'] })
         </p>
       )}
     </section>
+  )
+}
+
+/**
+ * Las temperaturas que el hardware quiso informar.
+ *
+ * Solo las que existen: hace falta que el kernel tenga cargados los módulos
+ * (`coretemp`, `k10temp`, `nvme`…), y una máquina sin ellos no expone nada. Eso
+ * es un hecho sobre esa máquina, no una falla, así que se dice y no se rellena.
+ *
+ * El color sale de los umbrales que informó el **driver**, nunca de números
+ * elegidos acá: 85 °C es rutina en una GPU y una emergencia en un SSD, así que
+ * un umbral inventado pintaría de rojo cosas que están bien. Sin umbral, sin
+ * color.
+ */
+function TemperaturesBlock({ reading }: { reading: TemperatureReading | undefined }) {
+  const rows = temperatureRows(reading)
+  if (!rows.length) {
+    return (
+      <p className="panel__text panel__text--dim">
+        Temperaturas: {reading?.reason ?? 'no disponibles'}.
+      </p>
+    )
+  }
+  return (
+    <>
+      <h4 className="panel__subtitle">Temperaturas</h4>
+      <div className="facts">
+        {rows.map((row) => (
+          <div className="fact" key={row.component}>
+            <span className="fact__label">{row.component}</span>
+            <span className={`fact__value fact__value--${temperatureLevel(row.sensors[0])}`}>
+              {formatCelsius(row.hottest)}
+            </span>
+            <span className="fact__hint">
+              {row.sensors
+                .map((sensor) => `${sensor.label} ${formatCelsius(sensor.celsius)}`)
+                .join(' · ')}
+            </span>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
+
+/**
+ * El desgaste de los discos, cuando el contenedor puede preguntárselo.
+ *
+ * Casi siempre ausente, y a propósito: leer el log SMART necesita acceso crudo
+ * al disco, que el compose deja comentado para que sea una decisión y no un
+ * efecto secundario. El motivo se muestra tal cual porque dice exactamente qué
+ * habría que hacer.
+ */
+function DriveHealthBlock({ reading }: { reading: DiskHealthReading | undefined }) {
+  if (!reading?.available || !reading.drives?.length) {
+    return (
+      <p className="panel__text panel__text--dim">
+        Vida útil del almacenamiento: {reading?.reason ?? 'no disponible'}.
+      </p>
+    )
+  }
+  return (
+    <>
+      <h4 className="panel__subtitle">Vida útil del almacenamiento</h4>
+      <div className="facts">
+        {reading.drives.map((drive) => {
+          const level = driveLevel(drive)
+          return (
+            <div className="fact" key={drive.device}>
+              <span className="fact__label">{drive.model || drive.device}</span>
+              <span className={`fact__value fact__value--${level}`}>
+                {driveLifeSentence(drive)}
+              </span>
+              <span className="fact__hint">
+                {[
+                  drive.passed === null
+                    ? 'sin veredicto SMART'
+                    : drive.passed
+                      ? 'SMART correcto'
+                      : 'SMART en fallo',
+                  drive.spare_available !== null
+                    ? `repuesto ${Math.round(drive.spare_available)}%`
+                    : '',
+                  formatPowerOnHours(drive.power_on_hours) !== '—'
+                    ? `${formatPowerOnHours(drive.power_on_hours)} encendido`
+                    : '',
+                  drive.celsius !== null ? formatCelsius(drive.celsius) : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+              {drive.life_used !== null && (
+                <span className={`meter meter--${level}`} role="img"
+                  aria-label={`${drive.model}: ${driveLifeSentence(drive)}`}>
+                  <span
+                    className="meter__fill"
+                    style={{ width: `${Math.min(100, Math.max(0, drive.life_used))}%` }}
+                  />
+                </span>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </>
   )
 }
 

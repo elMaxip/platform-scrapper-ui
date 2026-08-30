@@ -6,12 +6,20 @@
 // exactamente igual de tranquilizadora que una medición real de 0.
 
 import { describe, expect, it } from 'vitest'
-import type { ResourceState } from '../api/scraper'
+import type { DriveHealth, ResourceState, TemperatureSensor } from '../api/scraper'
 import {
   ALERT_AT,
   WARN_AT,
   browsersMetric,
   cpuMetric,
+  driveLevel,
+  driveLifeSentence,
+  formatCelsius,
+  formatPowerOnHours,
+  machineSentence,
+  memoryMetric,
+  temperatureLevel,
+  temperatureRows,
   diskMetric,
   formatBytes,
   formatPercent,
@@ -221,5 +229,182 @@ describe('la antigüedad de la muestra', () => {
     // Un panel congelado es el modo de falla, y el único síntoma es que los
     // números dejan de moverse — indistinguible de una máquina tranquila.
     expect(sampleAgeSentence({ ...base, at: Date.now() / 1000 - 600 })).toMatch(/detenido/)
+  })
+})
+
+// ------------------------------------------------- de qué máquina son los números
+
+describe('de qué máquina hablan las lecturas', () => {
+  it('no dice nada cuando es la máquina de verdad', () => {
+    // Sin contenedor no hay ambigüedad que aclarar, y una nota permanente que
+    // no aporta nada es una nota que la gente deja de leer.
+    expect(machineSentence({ kind: 'host', name: 'x', platform: 'Linux' })).toBe('')
+  })
+
+  it('en un contenedor Linux aclara que CPU y RAM sí son del anfitrión', () => {
+    const text = machineSentence({ kind: 'container', name: 'x', platform: 'Linux' })
+    expect(text).toMatch(/contenedor/)
+    expect(text).toMatch(/anfitri/)
+  })
+
+  it('en la VM de Docker Desktop avisa que no son los de Windows', () => {
+    // El caso que originó todo esto: 7,7 GB en un equipo de 16.
+    const text = machineSentence({ kind: 'vm', name: 'x', platform: 'Linux' })
+    expect(text).toMatch(/virtual/)
+    expect(text).toMatch(/Windows/)
+  })
+
+  it('sin dato no inventa una frase', () => {
+    expect(machineSentence(undefined)).toBe('')
+  })
+})
+
+describe('el límite del contenedor en la RAM', () => {
+  it('lo nombra y dice cuánto tiene la máquina', () => {
+    const metric = memoryMetric({
+      available: true,
+      percent: 50,
+      total: 4 * 1024 ** 3,
+      used: 2 * 1024 ** 3,
+      free: 2 * 1024 ** 3,
+      limited_by: 'cgroup',
+      machine_total: 64 * 1024 ** 3,
+    })
+    expect(metric.hint).toMatch(/límite del contenedor/)
+    expect(metric.hint).toContain('64 GB')
+  })
+
+  it('sin límite no agrega ruido', () => {
+    const metric = memoryMetric({
+      available: true,
+      percent: 50,
+      total: 16 * 1024 ** 3,
+      used: 8 * 1024 ** 3,
+      free: 8 * 1024 ** 3,
+      limited_by: null,
+      machine_total: 16 * 1024 ** 3,
+    })
+    expect(metric.hint).not.toMatch(/límite/)
+  })
+})
+
+describe('qué disco se midió', () => {
+  it('lo dice cuando es el del equipo', () => {
+    const metric = diskMetric({
+      available: true,
+      path: '/host/root',
+      measures: 'host',
+      total: 1000,
+      used: 500,
+      free: 500,
+      percent: 50,
+    })
+    expect(metric.hint).toMatch(/disco del equipo/)
+  })
+
+  it('nombra la ruta cuando es el de los datos', () => {
+    const metric = diskMetric({
+      available: true,
+      path: '/home/aimm/.ai-marketplace-monitor',
+      measures: 'data',
+      total: 1000,
+      used: 500,
+      free: 500,
+      percent: 50,
+    })
+    expect(metric.hint).toContain('/home/aimm/.ai-marketplace-monitor')
+  })
+})
+
+// ---------------------------------------------------------------- temperaturas
+
+describe('temperaturas', () => {
+  const sensor = (over: Partial<TemperatureSensor> = {}): TemperatureSensor => ({
+    component: 'CPU',
+    chip: 'k10temp',
+    label: 'Tctl',
+    celsius: 61,
+    high: 85,
+    critical: 95,
+    ...over,
+  })
+
+  it('agrupa por componente y ordena por la más caliente', () => {
+    const rows = temperatureRows({
+      available: true,
+      sensors: [
+        sensor({ component: 'SSD NVMe', chip: 'nvme', label: 'Composite', celsius: 44 }),
+        sensor({ celsius: 61 }),
+        sensor({ label: 'Tccd1', celsius: 70 }),
+      ],
+    })
+    expect(rows.map((row) => row.component)).toEqual(['CPU', 'SSD NVMe'])
+    expect(rows[0].hottest).toBe(70)
+    expect(rows[0].sensors[0].celsius).toBe(70)
+  })
+
+  it('sin sensores no devuelve filas', () => {
+    expect(temperatureRows({ available: false, reason: 'sin módulos' })).toEqual([])
+    expect(temperatureRows(undefined)).toEqual([])
+  })
+
+  it('el nivel sale de los umbrales del driver', () => {
+    expect(temperatureLevel(sensor({ celsius: 61 }))).toBe('ok')
+    expect(temperatureLevel(sensor({ celsius: 86 }))).toBe('warn')
+    expect(temperatureLevel(sensor({ celsius: 96 }))).toBe('alert')
+  })
+
+  it('sin umbral no hay color', () => {
+    // 85 °C es rutina en una GPU y una emergencia en un SSD: un umbral
+    // inventado acá pintaría de rojo algo que puede estar perfecto.
+    expect(temperatureLevel(sensor({ celsius: 95, high: null, critical: null }))).toBe('ok')
+  })
+
+  it('formatea en grados enteros', () => {
+    expect(formatCelsius(61.4)).toBe('61 °C')
+    expect(formatCelsius(null)).toBe('—')
+  })
+})
+
+// ------------------------------------------------------------- vida del disco
+
+describe('vida útil del almacenamiento', () => {
+  const drive = (over: Partial<DriveHealth> = {}): DriveHealth => ({
+    device: '/dev/nvme0',
+    model: 'Samsung 980',
+    passed: true,
+    life_used: 7,
+    spare_available: 100,
+    power_on_hours: 9000,
+    celsius: 41,
+    ...over,
+  })
+
+  it('dice cuánta vida queda, no cuánta se gastó', () => {
+    expect(driveLifeSentence(drive({ life_used: 7 }))).toBe('93% de vida restante')
+  })
+
+  it('un disco mecánico no tiene desgaste y no por eso está enfermo', () => {
+    expect(driveLifeSentence(drive({ life_used: null }))).toMatch(/sin dato/)
+    expect(driveLevel(drive({ life_used: null }))).toBe('ok')
+  })
+
+  it('el veredicto del disco manda sobre el desgaste', () => {
+    // Un SMART en FAILED es una alarma por mucho que le quede vida nominal.
+    expect(driveLevel(drive({ passed: false, life_used: 2 }))).toBe('alert')
+  })
+
+  it('el desgaste alto avisa', () => {
+    expect(driveLevel(drive({ life_used: 50 }))).toBe('ok')
+    expect(driveLevel(drive({ life_used: 80 }))).toBe('warn')
+    expect(driveLevel(drive({ life_used: 95 }))).toBe('alert')
+  })
+
+  it('las horas encendido se dicen en la unidad que se entiende', () => {
+    // "40000 h" no le dice nada a nadie; "4,6 años" sí.
+    expect(formatPowerOnHours(20)).toBe('20 h')
+    expect(formatPowerOnHours(24 * 40)).toBe('40 días')
+    expect(formatPowerOnHours(40000)).toBe('4.6 años')
+    expect(formatPowerOnHours(null)).toBe('—')
   })
 })

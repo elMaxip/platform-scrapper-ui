@@ -92,14 +92,53 @@ services:
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
       TELEGRAM_TOKEN: "${TELEGRAM_TOKEN:-}"
+      # Dónde quedó montado el disco del host (ver `volumes` abajo). Se lee de
+      # una variable y no se adivina: adivinar es cómo una métrica termina
+      # describiendo algo que nadie preguntó. Vacía, mide donde viven los datos.
+      AIMM_HOST_ROOT: "/host/root"
     volumes:
       # Everything the monitor must not lose when the container is replaced:
       # the config file, the listing store, the AI cache, and the browser
       # profiles that keep it signed in. Without this a restart is a fresh
       # install and a new login.
       - monitor-data:/home/aimm/.ai-marketplace-monitor
+      # El disco del host, solo lectura, para que la pantalla Estado mida el
+      # espacio de la máquina y no el del contenedor.
+      #
+      # Sin esto mide su propio filesystem, que en Docker Desktop es un disco
+      # virtual disperso: anuncia un terabyte que no tiene y dice que sobra
+      # espacio justo hasta que el disco real se llena. La CPU y la RAM no
+      # necesitan nada — `/proc/meminfo` y `/proc/stat` no están namespaced, así
+      # que en Linux el contenedor ya lee los del host. El disco sí, porque
+      # `df` mira el sistema de archivos montado y ese sí es suyo.
+      #
+      # `:ro` y una ruta que no se usa para nada más: solo se le pregunta el
+      # tamaño con `statvfs`, nunca se lee ni se escribe un archivo.
+      - /:/host/root:ro
     # ports:
     #   - "8467:8467"   # the monitor's API and the noVNC view, direct
+    # --- Vida útil del almacenamiento (SMART) -------------------------------
+    #
+    # Descomenta las cuatro líneas de abajo para que la pantalla Estado muestre
+    # el desgaste de los discos: cuánta vida lleva gastada un SSD, si le quedan
+    # bloques de repuesto, las horas encendido y su temperatura.
+    #
+    # Viene comentado a propósito, y no por prudencia decorativa: el desgaste no
+    # está en `/sys`, vive en el log SMART del disco y se lee con un comando de
+    # administración sobre el device. `SYS_RAWIO` le da al contenedor acceso
+    # crudo a los discos que le nombres — es un permiso real y la decisión de
+    # dárselo es tuya, no mía. La imagen ya trae `smartmontools`; sin esto el
+    # monitor informa la lectura como no disponible y deja de preguntar.
+    #
+    # Cambia los `/dev/...` por los tuyos (`lsblk -d` los lista). Nombra solo
+    # los discos que quieras exponer.
+    #
+    # cap_add:
+    #   - SYS_RAWIO
+    # devices:
+    #   - "/dev/nvme0:/dev/nvme0"
+    #   - "/dev/sda:/dev/sda"
+    #
     # Chromium wants more shared memory than a container is given by default;
     # 64 MB is where tabs start dying with "Target crashed" for no other
     # reason. This is the documented fix for Playwright and Selenium alike.

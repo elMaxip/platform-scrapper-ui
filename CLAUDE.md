@@ -265,6 +265,22 @@ necesita un componente montado, el diseño está mal: la lógica debería estar 
   todavía no se puede responder queda *sin responder* en vez de darse por
   cumplida o por incumplida. El formulario lo dice campo por campo porque es la
   diferencia entre las dos mitades de un mismo par de reglas.
+- **En Docker, “el equipo” es la máquina que sea el kernel.** En Linux es el
+  anfitrión y no cuesta nada: `/proc/meminfo` y `/proc/stat` no están
+  namespaced, así que un contenedor ya lee la RAM y los núcleos reales. Dos
+  cosas no: el **disco**, que mide su propio filesystem salvo que se le monte el
+  del host (`AIMM_HOST_ROOT` en el compose) — en Docker Desktop ese es un disco
+  virtual disperso que anuncia un terabyte que no tiene y dice que sobra espacio
+  hasta que el disco real se llena — y el **límite de cgroup**, invisible para
+  `/proc/meminfo`: un contenedor con tope de 4 GB en un host de 64 informa 64 y
+  se ve sano justo hasta que el kernel lo mata. En Docker Desktop sobre Windows
+  hay una segunda frontera y no se puede cruzar: el kernel es el de la VM de
+  WSL2 y Windows está del otro lado de un hipervisor. Montar `/proc` no sirve,
+  porque el host *es* la VM. Por eso `machine.kind` lo dice en la pantalla en
+  vez de fingir.
+- **El umbral de una temperatura lo pone el driver, no nosotros.** 85 °C es
+  rutina en una GPU y una emergencia en un SSD, así que un número elegido acá
+  pintaría de rojo cosas que están perfectas. Sin umbral informado, sin color.
 - **Los recursos son del equipo que corre el scraper, no de este navegador.**
   Son dos máquinas distintas en cuanto alguien abre la interfaz desde el
   teléfono. Vienen en `/api/scraper/state`, que todas las pantallas ya piden, y

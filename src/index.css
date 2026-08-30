@@ -2600,3 +2600,24 @@ code {
 .meter--alert .meter__fill {
   background: var(--danger);
 }
+
+/* Un encabezado dentro de un panel: separa las temperaturas y los discos de las
+   seis lecturas de arriba sin abrir un panel nuevo para cada uno — son el mismo
+   tema (qué le pasa al equipo) mirado con más detalle. */
+.panel__subtitle {
+  margin: 20px 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* "Estos números son de otra máquina que la que crees".
+   Clase propia y no `.notice--warn`, que toma prestado el verde de las bajadas
+   de precio: esto es una advertencia, y en verde se lee como una confirmación
+   — que es exactamente al revés de lo que dice. */
+.notice--machine {
+  border-color: var(--warn);
+  color: var(--warn);
+}
