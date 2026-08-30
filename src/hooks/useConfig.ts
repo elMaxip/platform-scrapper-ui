@@ -23,6 +23,8 @@ import {
   liveEditsContent,
   alertsContent,
   parallelMarketplacesContent,
+  pricePatternSetContent,
+  pricePatternSetUsage,
   readConfig,
   regionContent,
   regionUsage,
@@ -35,6 +37,7 @@ import {
 } from '../lib/configModel'
 import type { LiveEditsDraft } from '../lib/liveEdits'
 import type { AlertsDraft } from '../lib/alerts'
+import type { PricePatternSetDraft } from '../lib/pricePatternSets'
 import type { RegionDraft } from '../lib/regions'
 import type { ReviewDraft } from '../lib/reviewSchedule'
 import type { ScheduleDraft } from '../lib/schedule'
@@ -107,6 +110,22 @@ export interface ConfigState extends ConfigModel {
   deleteRegion: (name: string) => Promise<SaveOutcome>
   /** Which searches use a saved region, by search name. */
   regionUsage: (name: string) => string[]
+  /**
+   * Guardar una lista de patrones de precios reutilizable, o renombrarla.
+   *
+   * El renombre se arrastra a cada búsqueda que la nombra, por lo mismo que en
+   * las regiones: el monitor rechaza un archivo cuya búsqueda apunta a una
+   * lista que no existe, así que renombrar sin eso sería un guardado que
+   * funciona y un scraper que se detiene.
+   */
+  savePricePatternSet: (
+    draft: PricePatternSetDraft,
+    originalName: string | null,
+  ) => Promise<SaveOutcome>
+  /** Se rechaza mientras alguna búsqueda la use, nombrando cuáles. */
+  deletePricePatternSet: (name: string) => Promise<SaveOutcome>
+  /** Qué búsquedas usan una lista guardada, por nombre de búsqueda. */
+  pricePatternSetUsage: (name: string) => string[]
   saveUser: (draft: UserDraft, originalName: string | null) => Promise<SaveOutcome>
   deleteUser: (name: string) => Promise<SaveOutcome>
   saveAiService: (draft: AiServiceDraft, originalName: string | null) => Promise<SaveOutcome>
@@ -257,6 +276,31 @@ export function useConfig(): ConfigState {
     [model, commit],
   )
 
+  const savePricePatternSet = useCallback(
+    (draft: PricePatternSetDraft, originalName: string | null) =>
+      commit(pricePatternSetContent(model, draft, originalName)),
+    [model, commit],
+  )
+
+  const deletePricePatternSet = useCallback(
+    async (name: string): Promise<SaveOutcome> => {
+      // El monitor rechaza una búsqueda que nombra una lista que no existe, así
+      // que borrar una en uso se llevaría el scraper por delante. Se dice acá,
+      // antes de escribir, en vez de llegar como un rechazo del servidor.
+      const used = pricePatternSetUsage(model, name)
+      if (used.length) {
+        return {
+          ok: false,
+          error: `“${name}” la usan ${used
+            .map((item) => `“${item}”`)
+            .join(', ')}. Cambia esas búsquedas antes de eliminarla.`,
+        }
+      }
+      return commit(removeSectionContent(model, 'price_patterns', name))
+    },
+    [model, commit],
+  )
+
   const saveUser = useCallback(
     (draft: UserDraft, originalName: string | null) =>
       commit(
@@ -321,6 +365,12 @@ export function useConfig(): ConfigState {
     saveRegion,
     deleteRegion,
     regionUsage: useCallback((name: string) => regionUsage(model, name), [model]),
+    savePricePatternSet,
+    deletePricePatternSet,
+    pricePatternSetUsage: useCallback(
+      (name: string) => pricePatternSetUsage(model, name),
+      [model],
+    ),
     saveUser,
     deleteUser,
     saveAiService,

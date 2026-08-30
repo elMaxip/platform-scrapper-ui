@@ -16,6 +16,13 @@ import { PLATFORM_KEYS } from './platforms'
 import { SCHEDULE_KEYS } from './schedule'
 import type { TomlValue } from './toml'
 
+// Re-exported so the many callers that ask a search form for its currency
+// list keep one import. They live in `currencies.ts` because `platforms.ts`
+// needs the convertible set too and this module imports *values* from
+// `platforms.ts` — the two importing each other's values is a cycle that
+// leaves `PLATFORM_KEYS` undefined at module-evaluation time.
+export { CURRENCIES, CONVERTIBLE_CURRENCIES } from './currencies'
+
 export interface Choice {
   value: string
   label: string
@@ -32,20 +39,6 @@ export interface CityRow {
   currency: string
 }
 
-/**
- * `Currency` in utils.py, in full.
- *
- * CLP is **not** in that enum, so a Chilean search must leave the currency
- * empty; it is only used to convert a price written as "100 USD" into the
- * marketplace's own currency.
- */
-export const CURRENCIES: string[] = [
-  'USD', 'EUR', 'GBP', 'JPY', 'AUD', 'BRL', 'CAD', 'CHF', 'CNY', 'HKD', 'IDR',
-  'ILS', 'INR', 'KRW', 'MXN', 'MYR', 'NZD', 'PHP', 'SGD', 'THB', 'ZAR', 'ARS',
-  'BGN', 'CYP', 'CZK', 'DKK', 'EEK', 'HRK', 'HUF', 'ISK', 'LTL', 'LVL', 'MTL',
-  'NOK', 'PLN', 'ROL', 'RON', 'RUB', 'SEK', 'SIT', 'SKK', 'TRL', 'TRY',
-]
-
 /** The minimum AI score that still gets notified. */
 export const RATINGS: Choice[] = [1, 2, 3, 4, 5].map((score) => ({
   value: String(score),
@@ -56,8 +49,29 @@ export const RATINGS: Choice[] = [1, 2, 3, 4, 5].map((score) => ({
 export interface SearchDraft {
   name: string
   search_phrases: string[]
+  /**
+   * Palabras que la publicación tiene que traer, y las que la descartan.
+   *
+   * Las dos primeras miran el título y la descripción juntos, que es el
+   * comportamiento de siempre y sigue siendo el que conviene la mayoría de las
+   * veces. Las cuatro con sufijo miran una sola mitad, y sirven para lo que la
+   * general no puede: “no busco fundas” es una regla del **título** —toda
+   * publicación de una consola menciona una funda en algún lado de la
+   * descripción— y “tiene que decir sellado” es una regla de la
+   * **descripción**, porque en un título no caben cuatro palabras más.
+   *
+   * Dónde mira una regla decide además *cuándo* se puede responder, y eso llega
+   * hasta el scraper: el título está en la grilla de resultados de una tienda y
+   * la descripción no, así que una búsqueda cuyas únicas reglas son de título
+   * recorre un catálogo entero sin abrir una sola ficha. Ver
+   * `keyword_filters.py`.
+   */
   keywords: string[]
   antikeywords: string[]
+  keywords_title: string[]
+  keywords_description: string[]
+  antikeywords_title: string[]
+  antikeywords_description: string[]
   description: string
   /**
    * Sellers whose listings are dropped. A filter on the results, applied by
@@ -85,6 +99,10 @@ export const GLOBAL_KEYS = [
   'search_phrases',
   'keywords',
   'antikeywords',
+  'keywords_title',
+  'keywords_description',
+  'antikeywords_title',
+  'antikeywords_description',
   'description',
   'exclude_sellers',
   'notify',
@@ -112,6 +130,10 @@ export function emptyDraft(name = ''): SearchDraft {
     search_phrases: [],
     keywords: [],
     antikeywords: [],
+    keywords_title: [],
+    keywords_description: [],
+    antikeywords_title: [],
+    antikeywords_description: [],
     description: '',
     exclude_sellers: [],
     notify: [],
@@ -144,6 +166,10 @@ export function draftFromSection(section: ConfigSection): SearchDraft {
   draft.search_phrases = asStringList(fields.search_phrases)
   draft.keywords = asStringList(fields.keywords)
   draft.antikeywords = asStringList(fields.antikeywords)
+  draft.keywords_title = asStringList(fields.keywords_title)
+  draft.keywords_description = asStringList(fields.keywords_description)
+  draft.antikeywords_title = asStringList(fields.antikeywords_title)
+  draft.antikeywords_description = asStringList(fields.antikeywords_description)
   draft.description = asText(fields.description)
   draft.exclude_sellers = asStringList(fields.exclude_sellers)
   draft.notify = asStringList(fields.notify)
@@ -219,6 +245,10 @@ export function toSectionFields(draft: SearchDraft): Record<string, TomlValue | 
   fields.search_phrases = listOrUndefined(draft.search_phrases)
   fields.keywords = listOrUndefined(draft.keywords)
   fields.antikeywords = listOrUndefined(draft.antikeywords)
+  fields.keywords_title = listOrUndefined(draft.keywords_title)
+  fields.keywords_description = listOrUndefined(draft.keywords_description)
+  fields.antikeywords_title = listOrUndefined(draft.antikeywords_title)
+  fields.antikeywords_description = listOrUndefined(draft.antikeywords_description)
   fields.description = textOrUndefined(draft.description)
   fields.exclude_sellers = listOrUndefined(draft.exclude_sellers)
   fields.notify = listOrUndefined(draft.notify)

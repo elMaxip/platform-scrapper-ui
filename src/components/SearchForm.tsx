@@ -31,6 +31,8 @@ import {
   validatePlatformDraft,
 } from '../lib/platforms'
 import { PATTERN_EXAMPLES, compilePattern, describePattern } from '../lib/pricePatterns'
+import type { PricePatternSetDraft } from '../lib/pricePatternSets'
+import { duplicatedPatterns, resolvePatterns } from '../lib/pricePatternSets'
 import type { RegionDraft } from '../lib/regions'
 import type { Choice, SearchDraft } from '../lib/searchConfig'
 import { CURRENCIES, RATINGS, validateDraft } from '../lib/searchConfig'
@@ -57,6 +59,8 @@ interface PlatformFieldsProps {
   onChange: (draft: PlatformDraft) => void
   /** The regions the user has saved, which is all of them: none are built in. */
   regions: RegionDraft[]
+  /** Las listas de patrones de precios guardadas, para poder elegirlas. */
+  pricePatternSets: PricePatternSetDraft[]
 }
 
 /**
@@ -115,10 +119,38 @@ function PatternReadback({ patterns }: { patterns: string[] }) {
  * both: Facebook takes it as a filter on its own search, and Mercado Libre
  * writes it into the URL in the currency of the country being searched.
  */
-function PlatformFields({ kind, draft, onChange, regions }: PlatformFieldsProps) {
+function PlatformFields({
+  kind,
+  draft,
+  onChange,
+  regions,
+  pricePatternSets,
+}: PlatformFieldsProps) {
   function set<K extends keyof PlatformDraft>(key: K, value: PlatformDraft[K]) {
     onChange({ ...draft, [key]: value })
   }
+
+  // Las listas guardadas, más cualquier nombre que esta búsqueda ya lleve y que
+  // no corresponda a ninguna — una lista renombrada o borrada fuera de este
+  // formulario. Mostrarlo es el punto: el monitor no carga una búsqueda que
+  // nombra una lista que no está, así que tiene que verse en vez de
+  // desaparecer sin ruido al guardar. Igual que con las regiones.
+  const savedNames = new Set(pricePatternSets.map((set) => set.name))
+  const savedChoices: Choice[] = [
+    ...pricePatternSets.map((set) => ({
+      value: set.name,
+      label: set.description ? `${set.name} — ${set.description}` : set.name,
+    })),
+    ...draft.excluded_price_pattern_sets
+      .filter((name) => !savedNames.has(name))
+      .map((name) => ({ value: name, label: `${name} — ya no existe` })),
+  ]
+  const fromSets = resolvePatterns(pricePatternSets, draft.excluded_price_pattern_sets)
+  const duplicated = duplicatedPatterns(
+    pricePatternSets,
+    draft.excluded_price_pattern_sets,
+    draft.excluded_price_patterns,
+  )
 
   // Saved regions, plus any name this search already carries that no longer
   // matches one — a region renamed or deleted outside this form. Showing it is
@@ -153,8 +185,8 @@ function PlatformFields({ kind, draft, onChange, regions }: PlatformFieldsProps)
           hint={
             <>
               También acepta “monto MONEDA” (por ejemplo <code>500 USD</code>) y el monitor lo
-              convierte — pero CLP no está entre sus monedas, así que en Chile conviene el número a
-              secas.
+              convierte a la moneda de la ciudad. La conversión sale de las tasas del BCE, que no
+              publica ninguna para CLP, ARS, COP, PEN ni UYU: en Chile, el número a secas.
             </>
           }
         >
@@ -183,6 +215,30 @@ function PlatformFields({ kind, draft, onChange, regions }: PlatformFieldsProps)
           />
         </Field>
         <Field
+          label="Listas de patrones guardadas"
+          wide
+          hint={
+            <>
+              Las que definiste en <strong>Ajustes → Patrones de precios guardados</strong>. Se
+              eligen por nombre y se pueden usar varias: el monitor las resuelve a sus patrones
+              antes de buscar. Editar una lista cambia todas las búsquedas que la usan — que es
+              para lo que están. {savedChoices.length === 0 && 'Todavía no hay ninguna guardada.'}
+            </>
+          }
+        >
+          <ChipSelect
+            values={draft.excluded_price_pattern_sets}
+            onChange={(values) => set('excluded_price_pattern_sets', values)}
+            choices={savedChoices}
+          />
+          {fromSets.length > 0 && (
+            <>
+              <p className="field__note">Aportan estos patrones:</p>
+              <PatternReadback patterns={fromSets} />
+            </>
+          )}
+        </Field>
+        <Field
           label="Patrones de precios excluidos"
           wide
           hint={
@@ -191,7 +247,8 @@ function PlatformFields({ kind, draft, onChange, regions }: PlatformFieldsProps)
               poner algo para publicar, el <code>0</code> de un aviso, el <code>1</code> que
               significa “escríbeme”. Se descartan <em>antes</em> del mínimo, el máximo y el
               objetivo, porque un precio basura no es una publicación barata ni una cara — es una
-              cuyo precio no se sabe. Va por plataforma porque el ruido lo es.
+              cuyo precio no se sabe. Va por plataforma porque el ruido lo es. Se suman a los de
+              las listas de arriba; esto es para lo que solo le pasa a esta búsqueda.
               <PatternHelp />
             </>
           }
@@ -202,6 +259,17 @@ function PlatformFields({ kind, draft, onChange, regions }: PlatformFieldsProps)
             placeholder="9*, 0, gratis…"
           />
           <PatternReadback patterns={draft.excluded_price_patterns} />
+          {duplicated.length > 0 && (
+            // Guardar no falla —el monitor deduplica al resolver— y por eso hay
+            // que decirlo acá: la copia se queda escrita en el archivo, y el día
+            // que alguien saque el patrón de la lista compartida esta búsqueda
+            // va a seguir excluyéndolo sin que nada lo explique.
+            <p className="field__note field__note--warn">
+              {duplicated.map((pattern) => `“${pattern}”`).join(', ')}{' '}
+              {duplicated.length === 1 ? 'ya viene' : 'ya vienen'} de una lista guardada. Puedes
+              quitarlo de acá: el filtro no cambia.
+            </p>
+          )}
         </Field>
       </div>
 
@@ -458,6 +526,8 @@ interface SearchFormProps {
   ais: string[]
   /** The regions the user has saved, which is all of them: none are built in. */
   regions: RegionDraft[]
+  /** Las listas de patrones de precios guardadas, para poder elegirlas. */
+  pricePatternSets: PricePatternSetDraft[]
   saving: boolean
   /** The server's rejection message, when the last save was refused. */
   error: string | null
@@ -473,6 +543,7 @@ export function SearchForm({
   users,
   ais,
   regions,
+  pricePatternSets,
   saving,
   error,
   onSubmit,
@@ -574,6 +645,75 @@ export function SearchForm({
               values={draft.antikeywords}
               onChange={(values) => set('antikeywords', values)}
               placeholder="repuesto, no funciona…"
+            />
+          </Field>
+          <Field
+            label="Palabras obligatorias en el título"
+            hint={
+              <>
+                Igual que la de arriba, pero mirando <strong>solo el título</strong>. Sirve cuando
+                la palabra tiene que ser parte de lo que se vende y no una mención de paso: “PS5”
+                en el título es la consola, en la descripción puede ser un juego que dice “para
+                PS5”. En las tiendas además <strong>ahorra abrir la publicación</strong>: el
+                título viene en la grilla de resultados, así que una búsqueda cuyas reglas son
+                todas de título recorre el catálogo entero sin abrir una sola ficha.
+              </>
+            }
+          >
+            <TagInput
+              values={draft.keywords_title}
+              onChange={(values) => set('keywords_title', values)}
+              placeholder="ps5, consola…"
+            />
+          </Field>
+          <Field
+            label="Palabras excluidas en el título"
+            hint={
+              <>
+                Descarta la publicación si alguna aparece <strong>en el título</strong>. Es la que
+                resuelve el caso de “no busco fundas”: toda publicación de una consola menciona
+                una funda en algún rincón de la descripción, y la palabra excluida general las
+                descartaría todas. También se resuelve desde la grilla, sin abrir nada.
+              </>
+            }
+          >
+            <TagInput
+              values={draft.antikeywords_title}
+              onChange={(values) => set('antikeywords_title', values)}
+              placeholder="funda, carcasa…"
+            />
+          </Field>
+          <Field
+            label="Palabras obligatorias en la descripción"
+            hint={
+              <>
+                Mirando <strong>solo la descripción</strong>. Para lo que no cabe en un título:
+                “tiene que decir sellado”, “tiene que mencionar la boleta”. Obliga a abrir la
+                publicación, porque la descripción no está en los resultados — y hasta que se
+                abre, la regla queda <em>sin responder</em> en vez de darse por cumplida o por
+                incumplida.
+              </>
+            }
+          >
+            <TagInput
+              values={draft.keywords_description}
+              onChange={(values) => set('keywords_description', values)}
+              placeholder="sellado, con boleta…"
+            />
+          </Field>
+          <Field
+            label="Palabras excluidas en la descripción"
+            hint={
+              <>
+                Descarta la publicación si alguna aparece <strong>en la descripción</strong>.
+                También obliga a abrirla.
+              </>
+            }
+          >
+            <TagInput
+              values={draft.antikeywords_description}
+              onChange={(values) => set('antikeywords_description', values)}
+              placeholder="para repuesto, no enciende…"
             />
           </Field>
           <Field
@@ -756,6 +896,7 @@ export function SearchForm({
                     draft={platform}
                     onChange={(value) => setPlatform(marketplace.name, value)}
                     regions={regions}
+                    pricePatternSets={pricePatternSets}
                   />
                 )}
               </div>

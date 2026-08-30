@@ -15,6 +15,7 @@ import { reviewSummary } from '../lib/reviewSchedule'
 import { DEFAULT_INTERVAL, DEFAULT_MAX_INTERVAL, scheduleSummary } from '../lib/schedule'
 import { updatesSummary } from '../lib/updates'
 import { AiServicesPanel } from './AiServicesPanel'
+import { PricePatternsPanel } from './PricePatternsPanel'
 import { RegionsPanel } from './RegionsPanel'
 import { Field } from './form'
 import { ScheduleForm } from './ScheduleForm'
@@ -497,6 +498,35 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
           }
           onDelete={(name) =>
             run(() => config.deleteRegion(name), `Región “${name}” eliminada.`)
+          }
+        />
+      </section>
+
+      <section className="panel">
+        <h3 className="panel__title">Patrones de precios guardados</h3>
+        <p className="panel__text">
+          Una lista de patrones de precios excluidos con un nombre tuyo. Los precios basura no son
+          de una búsqueda sino del mercado —la fila de nueves que alguien tecleó para pasar un
+          campo obligatorio, el 123456 de quien caminó por el teclado, el 0 que significa que la
+          publicación es en realidad un aviso— así que las mismas reglas sirven en todas. Defínelas
+          una vez acá y eliége la lista en cada plataforma de cada búsqueda. Se aplican antes que
+          el mínimo, el máximo y el precio objetivo: un precio basura no es una publicación barata
+          ni una cara, es una cuyo precio no se sabe.
+        </p>
+        <PricePatternsPanel
+          sets={config.pricePatternSets}
+          saving={saving}
+          usageOf={config.pricePatternSetUsage}
+          onSave={(draft, originalName) =>
+            run(
+              () => config.savePricePatternSet(draft, originalName),
+              originalName && originalName !== draft.name.trim()
+                ? `Lista renombrada a “${draft.name.trim()}”. Las búsquedas que la usaban quedaron apuntando al nombre nuevo.`
+                : `Lista “${draft.name.trim()}” guardada.`,
+            )
+          }
+          onDelete={(name) =>
+            run(() => config.deletePricePatternSet(name), `Lista “${name}” eliminada.`)
           }
         />
       </section>

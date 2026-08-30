@@ -38,6 +38,7 @@ import {
   priceBandOf,
   queryOf,
 } from '../lib/scraperState'
+import { levelOf, metricsOf, sampleAgeSentence } from '../lib/resources'
 import { describeBackend, describeUi } from '../lib/version'
 import { ConfigViewer } from './ConfigViewer'
 import { LogConsole } from './LogConsole'
@@ -518,6 +519,74 @@ function UpdatesPanel({ updates }: { updates: ScraperState['updates'] }) {
   )
 }
 
+/**
+ * Los recursos del equipo donde corre el scraper.
+ *
+ * Del equipo, no del navegador que está mirando esto: son dos máquinas
+ * distintas en cuanto alguien abre la interfaz desde el teléfono, y la que
+ * importa es la que tiene los Chromium abiertos.
+ *
+ * Los números salen de un muestreo que el backend hace en su propio hilo, así
+ * que abrir esta pantalla no mide nada — se lee la última muestra. Y una
+ * lectura que no se pudo tomar dice “No disponible” con su motivo: un 0% en una
+ * GPU que no existe se lee como una GPU ociosa, que es peor que no poner nada.
+ */
+function ResourcesPanel({ resources }: { resources: ScraperState['resources'] }) {
+  // Un monitor anterior a esto no manda la clave. No es un error ni un estado
+  // que valga la pena dibujar: simplemente no hay panel.
+  if (!resources) return null
+  const metrics = metricsOf(resources)
+
+  return (
+    <section className="panel">
+      <h3 className="panel__title">Recursos del equipo</h3>
+      <p className="panel__text">
+        Lo que está gastando la máquina donde corre el scraper — no este navegador. Se mide en
+        segundo plano cada {Math.round(resources.interval)} s y esta pantalla lee la última
+        muestra, así que mirarla no cuesta nada.{' '}
+        <span className="panel__text--dim">{sampleAgeSentence(resources)}.</span>
+      </p>
+
+      <div className="facts">
+        {metrics.map((metric) => (
+          <div className="fact" key={metric.label}>
+            <span className="fact__label">{metric.label}</span>
+            <span
+              className={`fact__value${
+                metric.available && levelOf(metric.percent) !== 'ok'
+                  ? ` fact__value--${levelOf(metric.percent)}`
+                  : ''
+              }`}
+            >
+              {metric.value}
+            </span>
+            <span className="fact__hint">{metric.hint}</span>
+            {metric.available && metric.percent !== null && (
+              <span
+                className={`meter meter--${levelOf(metric.percent)}`}
+                role="img"
+                aria-label={`${metric.label}: ${metric.value}`}
+              >
+                <span
+                  className="meter__fill"
+                  style={{ width: `${Math.min(100, Math.max(0, metric.percent))}%` }}
+                />
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {resources.host && (
+        <p className="panel__text panel__text--dim">
+          {resources.host}
+          {resources.platform ? ` · ${resources.platform}` : ''}
+        </p>
+      )}
+    </section>
+  )
+}
+
 /** Errors the monitor logged, taken from the log buffer already in memory. */
 function RecentErrors({ logs }: { logs: Logs }) {
   const errors = logs.records.filter((record) => record.levelno >= 40).slice(-5).reverse()
@@ -793,6 +862,8 @@ export function StatusView({
       </section>
 
       <UpdatesPanel updates={state.updates} />
+
+      <ResourcesPanel resources={state.resources} />
 
       <RecentErrors logs={logs} />
 

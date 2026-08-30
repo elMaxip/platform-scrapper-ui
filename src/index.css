@@ -1377,6 +1377,20 @@ code {
   color: var(--danger);
 }
 
+/* Una línea bajo un campo que no es su ayuda: dice algo sobre lo que hay
+   escrito ahora, no sobre para qué sirve el campo. La variante `--warn` es para
+   lo que se guarda igual y conviene arreglar — un patrón copiado de una lista
+   guardada, que el monitor deduplica pero que queda escrito en el archivo. */
+.field__note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+.field__note--warn {
+  color: var(--warn);
+}
+
 .input--block,
 .select--block {
   width: 100%;
@@ -2548,4 +2562,41 @@ code {
 .findings__source--baja {
   color: var(--warn, #fbbf24);
   border-color: color-mix(in srgb, var(--warn, #fbbf24) 40%, transparent);
+}
+
+/* ------------------------------------------------------- recursos del equipo */
+
+/* Un porcentaje que dejó de ser normal se dice con color además de con el
+   número: un disco al 92% y uno al 40% se leen igual en gris, y el primero es la
+   razón por la que un día el scraper no va a poder guardar nada. */
+.fact__value--warn {
+  color: var(--warn);
+}
+.fact__value--alert {
+  color: var(--danger);
+}
+
+/* La barra es redundante a propósito. El número ya está arriba; esto es para
+   poder recorrer seis lecturas de un vistazo sin leer seis números. */
+.meter {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.meter__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text-dim);
+  transition: width 0.4s ease;
+}
+.meter--warn .meter__fill {
+  background: var(--warn);
+}
+.meter--alert .meter__fill {
+  background: var(--danger);
 }

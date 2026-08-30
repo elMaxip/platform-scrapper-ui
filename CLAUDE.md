@@ -144,6 +144,8 @@ Consecuencias que hay que respetar al tocar esto:
                               no una variante suya. **No es una búsqueda**: no se
                               programa, no aparece en “Búsquedas que el scraper
                               está usando” y se lee una sola vez, al crearla
+[price_patterns.<name>]       una lista de patrones de precios excluidos con
+                              nombre, reutilizable — hermana de `region`
 [region.<name>]  [user.<name>]  [ai.<name>]  [notification.<name>]
 ```
 
@@ -190,7 +192,10 @@ Uno por área del config, todos puros y todos con su `.test.ts` al lado:
 cuándo sale el aviso y cuántas **palabras** de descripción lleva), `groups`
 (agrupación por ítem y por grupo de seguimientos), `scraperState` (lecturas del estado que informa el
 scraper), `pricePatterns` y `templates` (espejos de `price_patterns.py` y
-`templates.py`), `trackers` (las secciones `[track.*]`).
+`templates.py`), `pricePatternSets` (las secciones `[price_patterns.*]`),
+`currencies` (qué monedas se ofrecen y cuáles se pueden convertir),
+`resources` (las lecturas de recursos del equipo, en palabras),
+`trackers` (las secciones `[track.*]`).
 
 `pricePatterns.ts` y `templates.ts` están **duplicados a propósito** con su
 módulo de Python: el servidor rechaza lo inválido con su propio mensaje, pero
@@ -240,6 +245,35 @@ necesita un componente montado, el diseño está mal: la lógica debería estar 
   nombre, así que un grupo llamado igual que una búsqueda compartiría su oferta
   más barata y anunciaría sus gangas. Lo rechaza el backend
   (`config.get_tracker_config`) y lo ataja antes `validateTracker`.
+- **Una lista de patrones guardada es una referencia, no una copia.** Es la
+  misma forma que las regiones y por el mismo motivo: los precios basura son del
+  mercado y no de una búsqueda, así que las mismas tres o cuatro reglas se
+  quieren en todas. Editar la lista cambia todas las búsquedas que la usan —
+  eso *es* lo reutilizable. Lo que no puede pasar es una referencia rota, y de
+  eso se encargan las tres cosas que también protegen a las regiones: renombrar
+  arrastra el nombre nuevo (`renamePricePatternSetEdits`), eliminar se rechaza
+  mientras alguna la use (`pricePatternSetUsage`), y el backend rechaza por
+  nombre una lista que no existe. El monitor resuelve los nombres a patrones
+  antes de buscar (`expand_price_patterns`), así que el filtro sigue leyendo una
+  sola lista plana y la pantalla de estado muestra esa lista y no los nombres.
+- **Dónde mira una regla de palabras decide cuándo se puede responder.** Las dos
+  claves de siempre (`keywords`, `antikeywords`) miran título y descripción
+  juntos y no cambiaron; las cuatro con sufijo miran una sola mitad. Lo que llega
+  hasta el scraper es lo segundo: el título está en la grilla de resultados de
+  una tienda y la descripción no, así que una búsqueda cuyas reglas son todas de
+  título recorre el catálogo entero sin abrir una sola ficha, y una regla que
+  todavía no se puede responder queda *sin responder* en vez de darse por
+  cumplida o por incumplida. El formulario lo dice campo por campo porque es la
+  diferencia entre las dos mitades de un mismo par de reglas.
+- **Los recursos son del equipo que corre el scraper, no de este navegador.**
+  Son dos máquinas distintas en cuanto alguien abre la interfaz desde el
+  teléfono. Vienen en `/api/scraper/state`, que todas las pantallas ya piden, y
+  salen de un muestreo que el backend hace en su propio hilo: abrir la pantalla
+  no mide nada. Una lectura que no se pudo tomar dice “No disponible” con su
+  motivo — un 0% en una GPU que no existe se lee como una GPU ociosa, que es
+  peor que no poner nada. Los navegadores contados son **solo los del scraper**,
+  porque los publican los hilos que los tienen abiertos y no se deducen mirando
+  la máquina.
 - **El estado del scraper lo informa el monitor** (`run_state` en `/api/status`),
   nunca se deduce de si hay una búsqueda corriendo. `paused` y `stopped` son
   distintos: de una pausa se vuelve reanudando, de un corte se vuelve iniciando.
@@ -251,8 +285,17 @@ necesita un componente montado, el diseño está mal: la lógica debería estar 
 - **Las URLs de imagen de Facebook expiran** → toda imagen va dentro de
   `SafeImage.tsx` (marco de proporción fija con placeholder).
 - Los precios llegan como texto (`"450 000"`, `"180 000 | $200 000"`). Si el
-  marketplace no imprimió símbolo de moneda, **no se inventa uno**. CLP no está
-  en el enum `Currency` del backend: números planos, sin `currency = "CLP"`.
+  marketplace no imprimió símbolo de moneda, **no se inventa uno**.
+- **Aceptar una moneda y poder convertirla son dos cosas distintas**
+  (`lib/currencies.ts`). CLP, ARS, COP, PEN y UYU ya se aceptan —antes CLP ni
+  siquiera existía y ARS estaba pero el conversor nunca la conoció, que es la
+  misma equivocación en los dos sentidos— y ninguna tiene tipo de cambio: el
+  conversor es la tabla del BCE. Nombrar la moneda de una ciudad igual sirve
+  (dice en qué precia, y un monto en esa misma moneda no necesita conversión), y
+  un monto en otra se envía como el número a secas con un aviso en el log, en
+  vez de reventar armando la URL. El selector ofrece una lista curada, no el
+  enum entero: diez de sus cuarenta y dos códigos son monedas retiradas de
+  circulación, que el backend sigue aceptando para no rechazar un archivo viejo.
 - Routing hecho a mano por hash (`useRoute.ts`); escribir el hash es lo que
   cambia el estado, así que un click y el botón atrás toman el mismo camino.
 - **Buscar y revisar son dos trabajos, no uno.** La búsqueda mira solo

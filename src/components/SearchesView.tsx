@@ -136,6 +136,7 @@ export function SearchesView({
           users={config.users.map((user) => user.name)}
           ais={config.aiServices.map((service) => service.name)}
           regions={config.regions}
+          pricePatternSets={config.pricePatternSets}
           saving={saving}
           error={saveError}
           onSubmit={(draft) => void submit(draft)}

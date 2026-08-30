@@ -215,6 +215,116 @@ export interface UpdatesState {
   lane?: string | null
 }
 
+/**
+ * A reading that may not be takeable, and says so rather than guessing.
+ *
+ * `available: false` is a real answer with a `reason` beside it. The
+ * alternative the backend deliberately avoids is a zero: a GPU reported as 0%
+ * on a machine that has none reads as an idle GPU, which is worse than no
+ * number at all.
+ */
+interface Reading {
+  available: boolean
+  /** Why it could not be taken. Only when `available` is false. */
+  reason?: string
+}
+
+export interface CpuReading extends Reading {
+  /** Busy fraction of the whole machine since the previous sample, 0–100. */
+  percent?: number
+  cores?: number
+  physical_cores?: number
+  /** 1/5/15-minute load. Null on Windows, which has no such thing. */
+  load_average?: number[] | null
+}
+
+export interface MemoryReading extends Reading {
+  percent?: number
+  /** Bytes. */
+  total?: number
+  used?: number
+  free?: number
+}
+
+export interface DiskReading extends Reading {
+  /** The volume measured: the one holding the monitor's data. */
+  path?: string
+  total?: number
+  used?: number
+  free?: number
+  percent?: number
+}
+
+export interface GpuCard {
+  name: string
+  /** Null when the card does not expose it — never 0 standing in for unknown. */
+  percent: number | null
+  memory_used: number | null
+  memory_total: number | null
+  temperature: number | null
+}
+
+export interface GpuReading extends Reading {
+  cards?: GpuCard[]
+}
+
+/** The monitor's own process, for "how much of this is us". */
+export interface ProcessReading extends Reading {
+  cpu_percent?: number
+  /** Resident bytes. */
+  memory?: number
+  threads?: number
+  pid?: number
+}
+
+/** One browser the scraper has open. */
+export interface BrowserRow {
+  /** The lane driving it: `main`, `updates`, or a platform name. */
+  lane: string
+  tabs: number
+  profile: string | null
+  at: string
+}
+
+/**
+ * The browsers the *scraper* has open — never the user's own.
+ *
+ * Counted from what the threads that own those browsers publish, not by
+ * looking at the machine, which is what makes the figure mean something on a
+ * desktop with Chrome open beside it.
+ */
+export interface BrowserInventory {
+  count: number
+  tabs: number
+  detail: BrowserRow[]
+}
+
+/**
+ * What the machine running the scraper is spending.
+ *
+ * Sampled on a timer by the backend and handed out from that sample, so
+ * polling this costs nothing and the CPU figure is an average over a known
+ * window rather than "since whoever last opened this page". `pending` is the
+ * state before the first sample lands — distinct from unavailable.
+ */
+export interface ResourceState {
+  pending: boolean
+  /** Seconds between samples, which is also the CPU averaging window. */
+  interval: number
+  /** Epoch seconds of the sample. Absent while pending. */
+  at?: number
+  host?: string
+  platform?: string
+  cpu?: CpuReading
+  memory?: MemoryReading
+  disk?: DiskReading
+  gpu?: GpuReading
+  process?: ProcessReading
+  browsers: BrowserInventory
+  /** Set when the sampler itself failed, which is not the same as a metric being off. */
+  error?: string
+}
+
 export interface ScraperState {
   phase: PhaseState
   phases: Phase[]
@@ -240,6 +350,16 @@ export interface ScraperState {
   search_count: number
   active_count: number
   updates: UpdatesState
+  /**
+   * Los recursos del equipo donde corre el scraper, y sus navegadores.
+   *
+   * Viaja en esta misma respuesta y no en un endpoint propio porque todas
+   * las pantallas ya la piden, y las dos mitades salen de estado que alguien
+   * más mantiene: la máquina de un muestreo de fondo, los navegadores de los
+   * hilos que los tienen abiertos. Opcional: un monitor anterior a esto no
+   * la manda.
+   */
+  resources?: ResourceState
 }
 
 export async function fetchScraperState(signal?: AbortSignal): Promise<ScraperState> {

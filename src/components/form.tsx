@@ -7,6 +7,7 @@
 
 import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
+import { CONVERTIBLE_CURRENCIES } from '../lib/currencies'
 import type { Choice, CityRow } from '../lib/searchConfig'
 
 interface FieldProps {
@@ -342,12 +343,18 @@ export function CityRowsEditor({
           <select
             className="select city-row__currency"
             value={row.currency}
+            // "Sin especificar" is the default and the safe answer: the price
+            // bounds are then sent to the marketplace exactly as written. It is
+            // only worth naming one to convert a bound written in another
+            // currency — and a currency the converter has no rate for (every
+            // Latin American one) is marked, because that conversion silently
+            // does not happen.
             onChange={(event) => update(index, { currency: event.target.value })}
           >
-            <option value="">moneda</option>
+            <option value="">sin especificar</option>
             {currencies.map((code) => (
               <option key={code} value={code}>
-                {code}
+                {CONVERTIBLE_CURRENCIES.has(code) ? code : `${code} (sin conversión)`}
               </option>
             ))}
           </select>

@@ -35,6 +35,8 @@ import {
 } from './platforms'
 import type { ReviewDraft } from './reviewSchedule'
 import { reviewFromFields, reviewToFields } from './reviewSchedule'
+import type { PricePatternSetDraft } from './pricePatternSets'
+import { pricePatternSetFromSection, pricePatternSetToFields } from './pricePatternSets'
 import type { RegionDraft } from './regions'
 import { regionFromSection, regionToFields } from './regions'
 import type { ScheduleDraft } from './schedule'
@@ -100,6 +102,14 @@ export interface ConfigModel {
    * of it. An empty list is the normal state of a fresh install.
    */
   regions: RegionDraft[]
+  /**
+   * Las listas de patrones de precios guardadas, como `[price_patterns.*]`.
+   *
+   * Hermanas de `regions` y por la misma razón: se escriben una vez, se eligen
+   * por nombre desde cada búsqueda, y el monitor las resuelve a los patrones
+   * reales antes de buscar. Ver `lib/pricePatternSets.ts`.
+   */
+  pricePatternSets: PricePatternSetDraft[]
   /**
    * Las páginas de producto que se están siguiendo, como `[track.*]`.
    *
@@ -320,6 +330,9 @@ export function readConfig(file: ConfigFile | null): ConfigModel {
     aiServices: sectionsWithPrefix(sections, 'ai').map(aiServiceFromSection),
     notifications: sectionsWithPrefix(sections, 'notification').map((section) => section.suffix),
     regions: sectionsWithPrefix(sections, 'region').map(regionFromSection),
+    pricePatternSets: sectionsWithPrefix(sections, 'price_patterns').map(
+      pricePatternSetFromSection,
+    ),
     trackers: sectionsWithPrefix(sections, 'track').map(trackerFromSection),
     schedule: monitorSection ? scheduleFromFields(monitorSection.fields ?? {}) : null,
     updates: updatesFromFields(monitorSection?.fields ?? {}),
@@ -716,6 +729,99 @@ export function regionContent(
         )
   const lines = renderSection(`region.${tomlKey(name)}`, regionToFields(draft))
   const edits: LineEdit[] = originalName ? renameRegionEdits(model, originalName, name) : []
+  if (section) {
+    edits.push({ start: section.line_start, end: section.line_end, lines: [...lines, ''] })
+  }
+
+  let content = applyEdits(model.file.content, edits)
+  if (!section) content = appendSection(content, lines)
+  return { ok: true, content }
+}
+
+/**
+ * Qué búsquedas usan una lista de patrones guardada, por nombre de búsqueda.
+ *
+ * Igual que `regionUsage`, se lee de los drafts y no de las secciones crudas:
+ * una plataforma hereda la referencia de su `[marketplace.*]` exactamente igual
+ * que hereda una región, y el monitor la resuelve igual — así que una lista
+ * borrada bajo una referencia heredada rompe el archivo con la misma fuerza.
+ */
+export function pricePatternSetUsage(model: ConfigModel, name: string): string[] {
+  return model.items
+    .filter((group) =>
+      Object.values(draftFor(model, group.name).platforms).some((platform) =>
+        platform.excluded_price_pattern_sets.includes(name),
+      ),
+    )
+    .map((group) => group.name)
+}
+
+/** Cambia un nombre por otro dentro de cada `excluded_price_pattern_sets`. */
+function renamePricePatternSetEdits(
+  model: ConfigModel,
+  from: string,
+  to: string,
+): LineEdit[] {
+  if (!model.file || from === to) return []
+  const edits: LineEdit[] = []
+  for (const section of model.sections) {
+    if (section.prefix !== 'item' && section.prefix !== 'marketplace') continue
+    const current = section.fields?.excluded_price_pattern_sets
+    const values = Array.isArray(current)
+      ? current.map(String)
+      : current === undefined
+        ? []
+        : [String(current)]
+    if (!values.includes(from)) continue
+    const edit = replaceKeysEdit(model.file.content, section.line_start, section.line_end, {
+      excluded_price_pattern_sets: values.map((value) => (value === from ? to : value)),
+    })
+    if (edit) edits.push(edit)
+  }
+  return edits
+}
+
+/**
+ * Guardar una lista de patrones, arrastrando el renombre a quien la usa.
+ *
+ * El renombre es la única razón por la que esto no es `namedSectionContent`, y
+ * es la misma razón que en las regiones: la búsqueda nombra la lista, y el
+ * monitor **rechaza** un archivo cuya búsqueda apunta a una lista que no está.
+ * Renombrar sin esto sería un guardado que funciona y un scraper que se detiene.
+ */
+export function pricePatternSetContent(
+  model: ConfigModel,
+  draft: PricePatternSetDraft,
+  originalName: string | null,
+): Rewrite {
+  if (!model.file) return NOT_LOADED
+  const name = draft.name.trim()
+  // `originalName` es lo que distingue editar de crear, así que es lo que
+  // decide qué cuenta como choque: caer en el nombre nuevo —que es lo que hace
+  // el escritor genérico— convertiría "crear una lista llamada basura" en
+  // sobrescribir la basura que ya existía.
+  const existing =
+    originalName === null
+      ? undefined
+      : model.pricePatternSets.find((set) => set.name === originalName)
+  const taken = model.pricePatternSets.find((set) => set.name === name)
+  if (taken && taken.name !== existing?.name) {
+    return { ok: false, error: `Ya existe una lista de patrones llamada “${name}”.` }
+  }
+
+  const section =
+    originalName === null
+      ? undefined
+      : sectionsWithPrefix(model.sections, 'price_patterns').find(
+          (candidate) => candidate.suffix === originalName,
+        )
+  const lines = renderSection(
+    `price_patterns.${tomlKey(name)}`,
+    pricePatternSetToFields(draft),
+  )
+  const edits: LineEdit[] = originalName
+    ? renamePricePatternSetEdits(model, originalName, name)
+    : []
   if (section) {
     edits.push({ start: section.line_start, end: section.line_end, lines: [...lines, ''] })
   }

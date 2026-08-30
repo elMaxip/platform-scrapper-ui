@@ -17,6 +17,7 @@
 // SHIPPING_ORIGINS and SEARCH_HOSTS in mercadolibre.py.
 
 import { validatePatterns as validatePricePatterns } from './pricePatterns'
+import { CONVERTIBLE_CURRENCIES } from './currencies'
 import type { Choice, CityRow } from './searchConfig'
 import type { TomlValue } from './toml'
 
@@ -160,6 +161,15 @@ export interface PlatformDraft {
    * `lib/pricePatterns.ts`, que refleja `price_patterns.py`.
    */
   excluded_price_patterns: string[]
+  /**
+   * Listas de patrones guardadas que esta plataforma usa, por nombre.
+   *
+   * Una referencia, no una copia — igual que `search_region`. El monitor las
+   * resuelve a los patrones reales antes de buscar (`expand_price_patterns`),
+   * así que abajo no cambia nada: el filtro sigue leyendo una sola lista plana.
+   * Ver `lib/pricePatternSets.ts`.
+   */
+  excluded_price_pattern_sets: string[]
   /** Facebook: the cities to search, as parallel config arrays. */
   cities: CityRow[]
   search_region: string[]
@@ -238,7 +248,13 @@ export interface PlatformSpec {
   stock?: string
 }
 
-const COMMON_KEYS = ['min_price', 'max_price', 'target_price', 'excluded_price_patterns']
+const COMMON_KEYS = [
+  'min_price',
+  'max_price',
+  'target_price',
+  'excluded_price_patterns',
+  'excluded_price_pattern_sets',
+]
 
 export const PLATFORM_SPECS: Record<PlatformKind, PlatformSpec> = {
   facebook: {
@@ -347,6 +363,7 @@ export function emptyPlatformDraft(enabled = true): PlatformDraft {
     max_price: '',
     target_price: '',
     excluded_price_patterns: [],
+    excluded_price_pattern_sets: [],
     cities: [],
     search_region: [],
     seller_locations: [],
@@ -399,6 +416,9 @@ export function platformDraftFromFields(
   if (owns.has('target_price')) draft.target_price = asText(fields.target_price)
   if (owns.has('excluded_price_patterns')) {
     draft.excluded_price_patterns = asStringList(fields.excluded_price_patterns)
+  }
+  if (owns.has('excluded_price_pattern_sets')) {
+    draft.excluded_price_pattern_sets = asStringList(fields.excluded_price_pattern_sets)
   }
   if (owns.has('condition')) draft.condition = asStringList(fields.condition)
   if (owns.has('search_region')) draft.search_region = asStringList(fields.search_region)
@@ -500,6 +520,9 @@ export function platformToFields(
   if (owns.has('excluded_price_patterns')) {
     fields.excluded_price_patterns = listOrUndefined(draft.excluded_price_patterns)
   }
+  if (owns.has('excluded_price_pattern_sets')) {
+    fields.excluded_price_pattern_sets = listOrUndefined(draft.excluded_price_pattern_sets)
+  }
   if (owns.has('condition')) fields.condition = listOrUndefined(draft.condition)
   if (owns.has('search_region')) fields.search_region = listOrUndefined(draft.search_region)
   if (owns.has('seller_locations')) {
@@ -570,7 +593,24 @@ export function validatePlatformDraft(
   const spec = specOf(kind)
   if (!draft.enabled) return null
 
-  for (const price of [draft.min_price, draft.max_price, draft.target_price]) {
+  // Las monedas que las ciudades de esta plataforma declaran. Solo importan
+  // para el mínimo y el máximo: son los únicos que el monitor convierte.
+  const cityCurrencies = new Set(
+    draft.cities.map((row) => row.currency.trim().toUpperCase()).filter(Boolean),
+  )
+
+  // `target_price` va en la lista para que se valide su forma y **no** su
+  // conversión: nunca se envía a ningún marketplace ni se convierte a nada —
+  // es el número contra el que la pantalla de resultados mide la publicación
+  // más barata. Rechazar un “350000 CLP” ahí sería rechazar exactamente lo que
+  // un usuario chileno tiene que escribir.
+  const bounds: [string, boolean][] = [
+    [draft.min_price, true],
+    [draft.max_price, true],
+    [draft.target_price, false],
+  ]
+
+  for (const [price, converted] of bounds) {
     const text = price.trim()
     if (!text) continue
     if (text.includes(' ')) {
@@ -578,8 +618,26 @@ export function validatePlatformDraft(
       if (!NUMERIC.test(amount)) {
         return `${spec.label}: el precio debe ser un número, opcionalmente seguido de la moneda ("100 USD").`
       }
-      if (!currencies.includes(currency.toUpperCase())) {
-        return `${spec.label}: la moneda "${currency}" no está en la lista que soporta el monitor (CLP no está incluida: usa solo el número).`
+      const code = currency.toUpperCase()
+      if (!currencies.includes(code)) {
+        return `${spec.label}: el monitor no conoce la moneda "${currency}".`
+      }
+      // Se avisa solo cuando la conversión **va a pasar de verdad**: hay una
+      // ciudad que precia en otra moneda y no hay tipo de cambio entre las dos.
+      // Un monto en la misma moneda que la ciudad no se convierte —así que un
+      // “500000 CLP” sobre una ciudad chilena es correcto y no se toca— y una
+      // ciudad sin moneda declarada tampoco convierte nada.
+      const needsRate = [...cityCurrencies].filter((city) => city !== code)
+      if (
+        converted &&
+        needsRate.length > 0 &&
+        (!CONVERTIBLE_CURRENCIES.has(code) ||
+          needsRate.some((city) => !CONVERTIBLE_CURRENCIES.has(city)))
+      ) {
+        // Guardar no falla: el monitor manda el número tal cual y deja un aviso
+        // en el log. Pero un filtro que dice "500 USD" y busca 500 pesos es
+        // peor que uno que se rechaza acá, donde todavía se puede corregir.
+        return `${spec.label}: no hay tipo de cambio entre ${code} y ${needsRate.join(', ')}, así que “${text}” se enviaría como el número ${amount} a secas. Escribe el monto en la moneda de la ciudad.`
       }
     } else if (!NUMERIC.test(text)) {
       return `${spec.label}: el precio debe ser un número entero, sin puntos ni símbolos.`
@@ -641,6 +699,13 @@ export function platformSummary(draft: PlatformDraft, kind: PlatformKind): strin
   if (draft.excluded_price_patterns.length) {
     const count = draft.excluded_price_patterns.length
     parts.push(`${count} ${count === 1 ? 'precio excluido' : 'precios excluidos'}`)
+  }
+  if (draft.excluded_price_pattern_sets.length) {
+    // Por nombre y no sumados al número de arriba: cuántos patrones aporta una
+    // lista es una propiedad de la lista, no de esta búsqueda, y un total que
+    // cambia solo porque alguien editó “basura” en Ajustes sería un resumen
+    // imposible de leer. El nombre además es lo accionable — dice dónde ir.
+    parts.push(draft.excluded_price_pattern_sets.join(' + '))
   }
 
   if (spec.hasLocation) {
