@@ -67,6 +67,23 @@ services:
       # publish it, or put this on a host others can reach, take this out and
       # set FACEBOOK_USERNAME / FACEBOOK_PASSWORD instead.
       AIMM_WEBUI_OPEN: "1"
+      # El reloj y el idioma que va a reportar el navegador, y no son cosmética:
+      # son la mitad de por qué Lider mura al contenedor y no a la misma
+      # búsqueda corriendo en Windows.
+      #
+      # Medido con la misma sonda en los dos lados. Sin esto, el navegador del
+      # contenedor decía `UTC` y `en-US` mientras la petición salía de una IP
+      # chilena — la firma exacta de un VPS, no la de alguien mirando
+      # televisores. Windows decía `America/Santiago` y `es-419`. Con estas dos
+      # variables el contenedor dice lo mismo, letra por letra: la imagen ya
+      # trae tzdata, y Chromium lee `LANGUAGE` por su cuenta sin que haga falta
+      # generar un locale ni pasarle un `--lang`.
+      #
+      # `AIMM_` delante para que sean *estas* y no lo que el shell de quien
+      # ejecuta el compose tenga en su propio `TZ` o `LANG`.
+      TZ: "${AIMM_TZ:-America/Santiago}"
+      LANG: "${AIMM_LANG:-es_CL.UTF-8}"
+      LANGUAGE: "${AIMM_LANGUAGE:-es_CL:es}"
       # Passed through from the host's environment (or a .env file beside this
       # one) rather than written here: they are credentials.
       FACEBOOK_USERNAME: "${FACEBOOK_USERNAME:-}"
