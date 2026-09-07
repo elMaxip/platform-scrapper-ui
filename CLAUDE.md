@@ -198,7 +198,9 @@ scraper), `pricePatterns` y `templates` (espejos de `price_patterns.py` y
 `templates.py`), `pricePatternSets` (las secciones `[price_patterns.*]`),
 `currencies` (qué monedas se ofrecen y cuáles se pueden convertir),
 `resources` (las lecturas de recursos del equipo, en palabras),
-`trackers` (las secciones `[track.*]`).
+`trackers` (las secciones `[track.*]`),
+`logFiles` (los archivos de registro: cuál se está viendo, de cuándo y de qué
+tamaño).
 
 `pricePatterns.ts` y `templates.ts` están **duplicados a propósito** con su
 módulo de Python: el servidor rechaza lo inválido con su propio mensaje, pero
@@ -221,6 +223,22 @@ las claves de `[monitor]` que deciden **qué** se avisa (los tres motivos) y
 Los tests son de **lógica pura** — no hay jsdom ni testing-library. Si algo
 necesita un componente montado, el diseño está mal: la lógica debería estar en
 `lib/`.
+
+### El registro son dos cosas, y la pantalla dice cuál
+
+`useLogs` + `/ws/stream` es el **búfer en vivo**: los últimos cientos de
+registros que el monitor tiene en memoria. Los **archivos** son otra cosa: el
+monitor viene escribiendo `ai-marketplace-monitor.log` con rotación (1 MB, cinco
+respaldos) desde siempre, y hasta ahora solo se llegaba a ellos con una shell
+dentro del contenedor. `/api/logs/files` los lista, `/api/logs/file` devuelve la
+cola de uno y `/api/logs/download` los entrega todos en un zip.
+
+Un archivo rotado **no se actualiza solo**, y por eso `LogConsole` nombra
+siempre la fuente en vez de dejarla deducir: leer un archivo de hace una hora
+sin saber que lo es se ve exactamente igual que un scraper detenido. El nivel
+solo filtra el vivo — un archivo es texto, no registros, y el nivel que trae
+cada línea lo lee `lineTone` de la columna que escribe el formateador del
+backend, sin adivinar cuando la línea no lo dice.
 
 ### Invariantes que no son obvias
 

@@ -486,3 +486,65 @@ export function logStreamUrl(): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   return `${protocol}//${window.location.host}/ws/stream`
 }
+
+// --------------------------------------------------------------------------
+// The log files, as opposed to the live stream above
+// --------------------------------------------------------------------------
+//
+// Two different things, and the screen says which one it is showing. The
+// stream is the last few hundred records the monitor kept in memory; the files
+// are what it has been writing to disk all along — one megabyte each, five
+// rotations, so roughly six megabytes of history that until now was reachable
+// only from a shell inside the container.
+
+/** One log file on the monitor's disk, as the server lists it. */
+export interface LogFileInfo {
+  /** The file's own name, and the token used to ask for it. */
+  name: string
+  size: number
+  /** Seconds since the epoch — the filesystem's own mtime, not a local clock. */
+  modified: number
+  /** Whether the monitor is writing to this one right now. */
+  current: boolean
+  /** 0 for the live file, 1 for the most recently rotated, and so on. */
+  rotation: number
+}
+
+export interface LogFileList {
+  files: LogFileInfo[]
+  /** Where they live on the monitor's machine — worth saying, in a container. */
+  directory: string
+  current: string | null
+}
+
+export interface LogFileContent {
+  file: LogFileInfo
+  /** Plain lines, exactly as the file has them, colour tags already removed. */
+  lines: string[]
+  /** Whether older lines were left out because the file is longer than asked. */
+  truncated: boolean
+}
+
+export async function fetchLogFiles(signal?: AbortSignal): Promise<LogFileList> {
+  return request<LogFileList>('/api/logs/files', { signal })
+}
+
+export async function fetchLogFile(
+  name: string,
+  options: { limit?: number; signal?: AbortSignal } = {},
+): Promise<LogFileContent> {
+  const { limit = 2000, signal } = options
+  const query = `name=${encodeURIComponent(name)}&limit=${limit}`
+  return request<LogFileContent>(`/api/logs/file?${query}`, { signal })
+}
+
+/**
+ * Where the browser should go to download every log file as one zip.
+ *
+ * A plain link rather than a fetch, like the CSV exports: the server sends a
+ * Content-Disposition and the browser's own download machinery takes it from
+ * there, so nothing has to hold six megabytes in a blob to save it.
+ */
+export function logsDownloadUrl(): string {
+  return '/api/logs/download'
+}

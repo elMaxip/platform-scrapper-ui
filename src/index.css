@@ -2369,6 +2369,16 @@ code {
   color: var(--danger);
 }
 
+/* Una línea de archivo no trae hora ni nivel en columnas propias: el archivo ya
+   los escribió dentro del texto, así que la línea ocupa todo el ancho en vez de
+   dejar dos columnas vacías a la izquierda. */
+.console__line--raw {
+  grid-template-columns: 1fr;
+}
+.console__line--raw .console__message {
+  color: var(--text-muted);
+}
+
 /* -------------------------------------------------- visor de configuración */
 
 .segmented {
