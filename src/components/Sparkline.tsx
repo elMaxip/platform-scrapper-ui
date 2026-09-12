@@ -6,68 +6,83 @@
 // of its own and a hundred cards cost a hundred loops rather than a hundred
 // fetches.
 //
+// It is the "Gráfico de precio" of `design/scrapper.pen`: a step line — each
+// price held flat until the next one replaced it, which is what a price series
+// *is*; a slope between two sightings would claim it drifted — with the first
+// price under the left end and the current one under the right, coloured by
+// where the series ended up. Hovering names the price under the cursor, in a
+// tooltip that sits at the step where that price took effect.
+//
 // Drawn by hand rather than with a charting library on purpose. The project has
-// no runtime dependencies, and what is needed here is one polyline: no axes, no
-// ticks, no legend, no tooltip, no layout engine. A chart library would be
-// several hundred kilobytes to draw a line thirty pixels tall. Anything that
-// grows beyond "a trend at a glance" — a real price chart with axes and
-// hover — should pull in a proper library instead of extending this.
+// no runtime dependencies, and what is needed here is one path, one dot and one
+// box: no axes, no ticks, no layout engine. The arithmetic is in
+// `lib/priceChart.ts`, where it is tested; this file only measures its box,
+// renders the SVG and follows the pointer.
 
-import { useMemo } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { PointerEvent, RefObject } from 'react'
 import type { PricePoint } from '../api/types'
-import { formatDateTime, formatPrice } from '../lib/format'
-import { parsePrice, toMillis } from '../lib/normalize'
+import { formatDateTime, formatDay, formatPrice } from '../lib/format'
+import { layoutSeries, stepAt, toSeries, toneOf } from '../lib/priceChart'
+import type { Step } from '../lib/priceChart'
 
 interface Size {
-  width: number
   height: number
-  /** Room for the stroke and the end dot, so neither is clipped. */
-  pad: number
-  dot: number
+  /** What to draw at until the box has been measured. */
+  fallbackWidth: number
 }
 
 const SIZES: Record<'card' | 'detail', Size> = {
-  card: { width: 96, height: 28, pad: 3, dot: 2.2 },
-  detail: { width: 260, height: 64, pad: 5, dot: 3.2 },
-}
-
-interface Sample {
-  value: number
-  at: number
+  card: { height: 32, fallbackWidth: 248 },
+  detail: { height: 96, fallbackWidth: 755 },
 }
 
 /**
- * The usable points, in order.
+ * The width of an element, kept current.
  *
- * A point whose price the parser cannot read is dropped rather than plotted as
- * zero, which would draw a cliff that never happened. The x axis is time, not
- * position, so a price that sat still for a month and then moved twice in a day
- * looks like that; when the record carries no usable timestamps at all, the
- * points fall back to being evenly spaced.
+ * The chart fills whatever it is put in — a 248px card body or a 755px panel —
+ * and a step line has to be drawn in real pixels: stretching a fixed viewBox
+ * would turn the 2px stroke into something different on every card.
  */
-function toSamples(points: PricePoint[]): { samples: Sample[]; timed: boolean } {
-  const samples = points
-    .map((point) => ({ value: parsePrice(point.price).value, at: toMillis(point.ts) }))
-    .filter((sample): sample is Sample => sample.value !== null)
-    .sort((a, b) => a.at - b.at)
+function useWidth(fallback: number): [RefObject<HTMLDivElement | null>, number] {
+  const ref = useRef<HTMLDivElement | null>(null)
+  const [width, setWidth] = useState(fallback)
 
-  const timed = samples.length > 1 && samples[samples.length - 1].at > samples[0].at
-  return {
-    samples: timed ? samples : samples.map((sample, index) => ({ ...sample, at: index })),
-    timed,
-  }
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const measure = () => {
+      const next = Math.round(element.getBoundingClientRect().width)
+      if (next > 0) setWidth(next)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  return [ref, width]
 }
 
 interface SparklineProps {
   points: PricePoint[]
-  /** Currency label for the accessible description. */
+  /** Currency label for the prices shown. */
   currency?: string
   variant?: 'card' | 'detail'
+  /**
+   * When the listing was last seen, in ms. With it the x axis runs up to that
+   * moment, so the chart says how long the current price has held.
+   */
+  until?: number
 }
 
-export function Sparkline({ points, currency = '', variant = 'card' }: SparklineProps) {
+export function Sparkline({ points, currency = '', variant = 'card', until }: SparklineProps) {
   const size = SIZES[variant]
-  const { samples, timed } = useMemo(() => toSamples(points ?? []), [points])
+  const [boxRef, width] = useWidth(size.fallbackWidth)
+  const [hover, setHover] = useState<Step | null>(null)
+
+  const series = toSeries(points)
+  const { samples, timed } = series
 
   // One reading is not a trend. Say so instead of drawing a flat line that
   // would read as "the price has been stable", which is a different claim.
@@ -79,53 +94,90 @@ export function Sparkline({ points, currency = '', variant = 'card' }: Sparkline
     )
   }
 
-  const values = samples.map((sample) => sample.value)
-  const low = Math.min(...values)
-  const high = Math.max(...values)
-  const first = values[0]
-  const last = values[values.length - 1]
-  // Cheaper than it was is the good direction, and gets the same green the
-  // "Bajó" badge uses; more expensive gets the same red.
-  const tone = last < first ? 'down' : last > first ? 'up' : 'flat'
-
-  const spanX = samples[samples.length - 1].at - samples[0].at || 1
-  const spanY = high - low
-  const usableWidth = size.width - size.pad * 2
-  const usableHeight = size.height - size.pad * 2
-
-  const coordinates = samples.map((sample) => {
-    const x = size.pad + ((sample.at - samples[0].at) / spanX) * usableWidth
-    // A series that never moved has no range to scale into: draw it down the
-    // middle rather than dividing by zero.
-    const y = spanY
-      ? size.pad + (1 - (sample.value - low) / spanY) * usableHeight
-      : size.pad + usableHeight / 2
-    return { x, y }
-  })
-
-  const line = coordinates.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')
-  const area = `${size.pad},${size.height - size.pad} ${line} ${(size.width - size.pad).toFixed(2)},${size.height - size.pad}`
-  const end = coordinates[coordinates.length - 1]
+  const tone = toneOf(samples)
+  const layout = layoutSeries(series, width, size.height, timed ? until : undefined)
+  const first = samples[0]
+  const last = samples[samples.length - 1]
 
   // The date is only named when the series really carried timestamps; without
   // them the x axis is just position and quoting a date would invent one.
-  const from = timed ? ` (desde ${formatDateTime(new Date(samples[0].at).toISOString())})` : ''
+  const from = timed ? ` (desde ${formatDateTime(new Date(first.at).toISOString())})` : ''
   const description =
     `Evolución del precio: ${samples.length} registros${from}, ` +
-    `de ${formatPrice(first, currency)} a ${formatPrice(last, currency)}.`
+    `de ${formatPrice(first.value, currency)} a ${formatPrice(last.value, currency)}.`
+
+  const locate = (event: PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    setHover(stepAt(layout, event.clientX - rect.left))
+  }
+
+  // The tooltip sits beside its step: to the right and above by default, and
+  // it flips to the left near the edge, or below when the step is high up, so
+  // it never leaves the chart.
+  const flip = hover !== null && hover.x > width * 0.6
+  const below = hover !== null && variant === 'detail' && hover.y < size.height / 2
 
   return (
-    <svg
-      className={`sparkline sparkline--${variant} sparkline--${tone}`}
-      viewBox={`0 0 ${size.width} ${size.height}`}
-      width={size.width}
-      height={size.height}
-      role="img"
-      aria-label={description}
-    >
-      <polygon className="sparkline__area" points={area} />
-      <polyline className="sparkline__line" points={line} />
-      <circle className="sparkline__end" cx={end.x} cy={end.y} r={size.dot} />
-    </svg>
+    <div className={`sparkline sparkline--${variant} sparkline--${tone}`}>
+      <div
+        className="sparkline__box"
+        ref={boxRef}
+        style={{ height: size.height }}
+        onPointerMove={locate}
+        onPointerEnter={locate}
+        onPointerLeave={() => setHover(null)}
+      >
+        <svg
+          className="sparkline__svg"
+          viewBox={`0 0 ${layout.width} ${layout.height}`}
+          width={layout.width}
+          height={layout.height}
+          role="img"
+          aria-label={description}
+        >
+          <path className="sparkline__line" d={layout.path} />
+        </svg>
+
+        {hover && (
+          <>
+            <span className="sparkline__guide" style={{ left: hover.x }} aria-hidden="true" />
+            <span
+              className="sparkline__dot"
+              style={{ left: hover.x, top: hover.y }}
+              aria-hidden="true"
+            />
+            <div
+              className={`sparkline__tip${flip ? ' sparkline__tip--left' : ''}${
+                below ? ' sparkline__tip--below' : ''
+              }`}
+              style={{ left: hover.x, top: hover.y }}
+              aria-hidden="true"
+            >
+              <span className="sparkline__tip-price num">
+                {formatPrice(hover.sample.value, currency)}
+              </span>
+              {timed && (
+                <span className="sparkline__tip-when">
+                  {formatDateTime(new Date(hover.sample.at).toISOString())}
+                </span>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Antes a la izquierda, ahora a la derecha: los dos extremos de la línea,
+          con su fecha cuando hay espacio para decirla. */}
+      <div className="sparkline__legend">
+        <span className="sparkline__before">
+          {formatPrice(first.value, currency)}
+          {variant === 'detail' && timed && ` · ${formatDay(first.at)}`}
+        </span>
+        <span className="sparkline__now">
+          {formatPrice(last.value, currency)}
+          {variant === 'detail' && timed && ` · ${formatDay(last.at)}`}
+        </span>
+      </div>
+    </div>
   )
 }

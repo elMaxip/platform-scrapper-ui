@@ -178,29 +178,26 @@ export function TrackerForm({
       )}
 
       <form
-        className="form form--flush"
+        className="form"
         onSubmit={(event) => {
           event.preventDefault()
           submit()
         }}
       >
-        {/* Paso 1: la dirección. */}
+        {/* Paso 1: la dirección. Tres paneles numerados, como en el diseño:
+            la dirección, lo que se detectó y el seguimiento — los dos últimos
+            aparecen recién cuando hay con qué llenarlos. */}
+        <fieldset className="form-group">
+          <legend className="form-group__title">1. La dirección</legend>
+          <p className="panel__text">
+            La página del producto. Se relee en la misma revisión periódica que todo lo demás,
+            así que un cambio de precio llega por el mismo canal que el de una publicación de
+            Facebook. También sirve una página guardada en tu pc (
+            <code>file:///C:/…/pagina.html</code>): es la forma de probar el seguimiento sin
+            esperar a que una tienda cambie algo.
+          </p>
         <div className="form-grid">
-          <Field
-            label="Dirección de la página"
-            wide
-            hint={
-              <>
-                La página del producto en cualquier tienda, incluso una que el monitor no
-                conoce. Se relee en la misma revisión periódica que todo lo demás, así que un
-                cambio de precio llega por el mismo canal que el de una publicación de Facebook.{' '}
-                También sirve una página <strong>guardada en tu pc</strong>
-                {' '}(<code>file:///C:/…/pagina.html</code>): es la forma de probar el
-                seguimiento sin esperar a que una tienda cambie algo — se edita el precio en el
-                archivo y la revisión siguiente tiene que notar la baja.
-              </>
-            }
-          >
+          <Field label="Dirección de la página" wide>
             <TextInput
               value={draft.url}
               onChange={(value) => {
@@ -211,7 +208,7 @@ export function TrackerForm({
                 setAnalysis(null)
                 setConfirmed(initial !== null && value.trim() === initial.url)
               }}
-              placeholder="https://tienda.cl/producto/…"
+              placeholder="https://www.lider.cl/catalogo/producto/…"
             />
             {savedPagePath(draft.url) && (
               <p className="form-note">
@@ -246,6 +243,8 @@ export function TrackerForm({
           </div>
         )}
 
+        </fieldset>
+
         {analysis && !analysis.ok && (
           <p className="form-note">
             {analysis.reason === 'blocked' ? (
@@ -266,9 +265,14 @@ export function TrackerForm({
         )}
 
         {analysis?.ok && (
-          <>
-            {/* Paso 3: revisar y, si algo está mal, reintentar. */}
-            <h4 className="platform-config__title">Lo que se detectó</h4>
+          <fieldset className="form-group">
+            {/* Paso 2: revisar y, si algo está mal, reintentar. */}
+            <legend className="form-group__title">2. Lo que se detectó</legend>
+            <p className="panel__text">
+              Revisa que sea el producto correcto. Si algo está mal, márcalo y vuelve a intentar:
+              se descarta esa forma de leer la página y habla la siguiente. Un seguimiento sin
+              precio legible se queda ahí pareciendo que funciona y no nota nunca una baja.
+            </p>
             <Findings analysis={analysis} wrong={wrong} onToggle={(field) =>
               setWrong((current) =>
                 current.includes(field)
@@ -307,71 +311,59 @@ export function TrackerForm({
                 </span>
               )}
             </div>
-          </>
+          </fieldset>
         )}
 
-        {/* Paso 4: los ajustes y el botón de crear. */}
+        {/* Paso 3: los ajustes y el botón de crear. */}
         {confirmed && (
-          <>
-            <h4 className="platform-config__title">El seguimiento</h4>
+          <fieldset className="form-group">
+            <legend className="form-group__title">3. El seguimiento</legend>
+            <p className="panel__text">
+              Cómo se llama, con quién se agrupa y cuándo avisa. El nombre no se puede cambiar
+              después: es como aparece en los resultados y en el log.
+            </p>
             <div className="form-grid">
               <Field
                 label="Nombre"
                 hint={
                   initial
                     ? 'No se puede cambiar: es como aparece en los resultados y en el log.'
-                    : 'Como lo verás en los resultados. Sin espacios.'
+                    : 'Como lo verás en los resultados. Sin espacios, y distinto de cualquier búsqueda o grupo.'
                 }
               >
                 <TextInput
                   value={draft.name}
                   onChange={(value) => set('name', value)}
-                  placeholder="notebook-x14"
+                  placeholder="ps5-slim-lider"
                   disabled={initial !== null}
                 />
               </Field>
               <Field
                 label="Grupo"
-                hint={
-                  <>
-                    Opcional. Junta este seguimiento con otros del mismo producto: en
-                    Resultados aparecen como una sola tarjeta, y el aviso de “precio más
-                    bajo” compara entre ellos. Sin grupo el seguimiento vive solo, que es
-                    lo normal cuando solo sigues una página.
-                  </>
-                }
+                hint="Seguimientos con el mismo grupo se muestran juntos en Resultados, y los avisos dicen este nombre. Vacío es una tarjeta sola."
               >
                 <Combobox
                   value={draft.group}
                   onChange={(value) => set('group', value)}
                   options={groups}
-                  placeholder="Notebooks"
+                  placeholder="ps5"
                 />
               </Field>
               <Field
                 label="Stock mínimo"
-                hint={
-                  <>
-                    Avisa cuando la tienda diga que quedan estas unidades o menos. En blanco no
-                    avisa nada.{' '}
-                    <strong>Solo funciona si la página publica un número</strong> — la mayoría
-                    no lo hace, y en ese caso el aviso nunca sale (no sale “quedan cero”: un
-                    número que no está no es cero).
-                  </>
-                }
+                hint="Avisa cuando quede menos que esto. Solo si la tienda publica stock; si no, calla en vez de dispararse en cero."
               >
                 <TextInput
                   value={draft.min_stock}
                   onChange={(value) => set('min_stock', value)}
-                  placeholder="2"
+                  placeholder="3"
                 />
               </Field>
               <Field
                 label="Notificar a"
-                wide
                 hint={
                   users.length
-                    ? 'Sin nadie marcado se avisa a todos los usuarios configurados.'
+                    ? 'A quién le llega la baja de precio o el stock bajo. Sin nadie marcado se avisa a todos.'
                     : 'Todavía no hay usuarios: se seguirá la página igual, sin avisarle a nadie.'
                 }
               >
@@ -382,7 +374,7 @@ export function TrackerForm({
                 />
               </Field>
             </div>
-          </>
+          </fieldset>
         )}
 
         <div className="form-actions">

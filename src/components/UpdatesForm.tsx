@@ -18,9 +18,9 @@
 
 import { useState } from 'react'
 import type { ReviewDraft } from '../lib/reviewSchedule'
-import { DEFAULT_REVIEW_BATCH, defaultReview, validateReview } from '../lib/reviewSchedule'
+import { DEFAULT_REVIEW_BATCH, defaultReview, reviewSummary, validateReview } from '../lib/reviewSchedule'
 import type { UpdatesDraft } from '../lib/updates'
-import { DEFAULT_RECHECK_INTERVAL, validateUpdates } from '../lib/updates'
+import { DEFAULT_RECHECK_INTERVAL, updatesSummary, validateUpdates } from '../lib/updates'
 import { Field, TextInput } from './form'
 import { SchedulePicker } from './ScheduleForm'
 
@@ -43,14 +43,12 @@ export function UpdatesForm({
 }: UpdatesFormProps) {
   const [draft, setDraft] = useState<UpdatesDraft>(initial)
   const [review, setReview] = useState<ReviewDraft>(initialReview ?? defaultReview())
-  const [showTimes, setShowTimes] = useState((initialReview?.start_at.length ?? 0) > 0)
   const [localError, setLocalError] = useState<string | null>(null)
 
   function submit() {
-    const nextReview = { ...review, start_at: showTimes ? review.start_at : [] }
-    const problem = validateUpdates(draft) ?? validateReview(nextReview)
+    const problem = validateUpdates(draft) ?? validateReview(review)
     setLocalError(problem)
-    if (!problem) onSubmit(draft, nextReview)
+    if (!problem) onSubmit(draft, review)
   }
 
   return (
@@ -67,47 +65,28 @@ export function UpdatesForm({
         </div>
       )}
 
-      <div className="form-grid">
-        <Field
-          label="Revisar mientras se buscan publicaciones nuevas"
-          wide
-          hint={
-            <>
-              <strong>Activado por defecto.</strong> La revisión corre{' '}
-              <strong>en paralelo</strong>, en un navegador propio y con su propia sesión del
-              perfil, así que buscar y revisar ocurren a la vez y un cambio de precio se nota
-              mientras las búsquedas siguen. Desactivado, el monitor usa una sola pestaña:
-              busca y, cuando le toca una revisión, la hace en esa misma pestaña — mientras
-              revisa, no busca, que con una programación apretada significa casi nunca.
-              {' '}
-              El costo es un segundo navegador, y solo se paga cuando hay algo que revisar: el
-              navegador no se abre mientras no haya publicaciones guardadas que tocar. Las dos
-              partes no se pisan entre sí: una publicación que acaba de leer la búsqueda no
-              entra en la cola de revisión (la cola se arma por cuánto hace que se miró cada
-              una), y la que se está leyendo en ese instante queda reservada para quien llegó
-              primero.
-            </>
-          }
-        >
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={draft.parallel}
-              onChange={(event) => setDraft({ ...draft, parallel: event.target.checked })}
-            />
-            <span>Revisar en paralelo, en su propio navegador</span>
-          </label>
-        </Field>
+      {/* Lo que rige ahora, antes de los campos, como en la programación del
+          scraping: es contra lo que se compara lo que se va a escribir. */}
+      <div className="panel__row">
+        <span className="badge badge--accent">
+          Ahora mismo: {reviewSummary(initialReview)} · {updatesSummary(initial)}
+        </span>
+      </div>
 
+      <SchedulePicker
+        draft={review}
+        onChange={setReview}
+        intervalLabel="Revisar cada"
+        intervalHint="Cada cuánto se hace una ronda de revisión. Minutos (m), horas (h) o días (d)."
+        maxIntervalHint="Si lo pones, cada ronda espera un tiempo al azar entre los dos."
+        timesHint="Horas exactas del día, separadas por coma. Vacío es solo por intervalo."
+        placeholders={['6h', '', '09:00, 21:00']}
+      />
+
+      <div className="form-grid form-grid--three">
         <Field
-          label="Publicaciones por revisión"
-          hint={
-            <>
-              Cuántas se vuelven a abrir cada vez que toca una revisión. Por defecto{' '}
-              {DEFAULT_REVIEW_BATCH}. Más publicaciones por vez es más tráfico seguido desde la
-              misma sesión.
-            </>
-          }
+          label="Fichas por vez"
+          hint={`Cuántas publicaciones vuelve a abrir cada ronda. Por defecto ${DEFAULT_REVIEW_BATCH}.`}
         >
           <TextInput
             value={review.batch}
@@ -115,17 +94,9 @@ export function UpdatesForm({
             placeholder={String(DEFAULT_REVIEW_BATCH)}
           />
         </Field>
-
         <Field
-          label="No volver a abrir una publicación antes de"
-          hint={
-            <>
-              Cuánto tiene que hacer desde la última vez que se miró una publicación para que
-              valga la pena abrirla de nuevo. No es cuándo ocurre la revisión —eso es lo de
-              abajo— sino a qué publicaciones les toca. Segundos, o algo como <code>6h</code> o{' '}
-              <code>1d</code>. Por defecto, {DEFAULT_RECHECK_INTERVAL}.
-            </>
-          }
+          label="No volver a abrir antes de"
+          hint={`Cuánto tiene que hacer desde la última vez que se miró una ficha para que le toque de nuevo. Por defecto ${DEFAULT_RECHECK_INTERVAL}.`}
         >
           <TextInput
             value={draft.recheckInterval}
@@ -135,28 +106,28 @@ export function UpdatesForm({
         </Field>
       </div>
 
-      <h4 className="platform-config__title">Cuándo se hace la revisión</h4>
-      {!initialReview && (
-        <p className="form-note">
-          Ahora mismo el monitor usa su valor por defecto: revisa cada minuto, en cuanto tiene la
-          pestaña libre. Guarda para fijar tú la programación.
-        </p>
-      )}
-      <SchedulePicker
-        draft={review}
-        onChange={setReview}
-        showTimes={showTimes}
-        onShowTimes={setShowTimes}
-        fixedHint="Revisa cada tanto tiempo, siempre el mismo. Por ejemplo cada 30 minutos, cada 2 horas o cada 12 horas."
-        randomHint="Antes de cada revisión se sortea un tiempo entre el mínimo y el máximo. Por ejemplo entre 30 y 90 minutos."
-        timesHint="Revisa además a horas exactas del día — por ejemplo 09:00, 15:00 y 21:00. Se puede combinar con cualquiera de los dos intervalos, o usarse solo."
-        fixedPlaceholder="2h"
-        randomPlaceholders={['30m', '90m']}
-      />
+      {/* Un segundo Chromium, con su memoria: se dice lo que cuesta al lado de
+          la casilla, que es donde se decide. */}
+      <label className="checkbox checkbox--described">
+        <input
+          type="checkbox"
+          checked={draft.parallel}
+          onChange={(event) => setDraft({ ...draft, parallel: event.target.checked })}
+        />
+        <span>
+          Revisar en paralelo, en su propio navegador
+          <small>
+            Activado por defecto: buscar y revisar ocurren a la vez y un cambio de precio se
+            nota mientras las búsquedas siguen. Desactivado, revisa en la misma pestaña que
+            busca, por turnos. El costo es un segundo navegador, solo mientras haya algo que
+            revisar.
+          </small>
+        </span>
+      </label>
 
       <div className="form-actions form-actions--start">
         <button type="submit" className="btn btn--primary" disabled={saving}>
-          {saving ? 'Guardando…' : 'Guardar'}
+          {saving ? 'Guardando…' : 'Guardar revisión'}
         </button>
       </div>
     </form>

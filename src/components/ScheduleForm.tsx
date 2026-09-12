@@ -1,26 +1,23 @@
 // Cuándo corre el scraper — preguntado una vez, para todo lo que busca.
 //
-// Two of the three options are alternatives (a fixed interval or a random one,
-// never both) and the third is not: fixed times can be added on top of either,
-// or used on their own.
+// Tres campos y no tres casillas, como en el diseño: un intervalo, un
+// intervalo máximo y las horas del día. Los tres escriben las mismas tres
+// claves de siempre (`search_interval`, `max_search_interval`, `start_at`) y
+// el modo se deduce de lo que está escrito — un intervalo solo es fijo, dos
+// distintos son el rango al azar, ninguno es "sin intervalo". Es la misma
+// regla con la que `scheduleFromFields` lee el archivo, así que lo que se ve
+// en el formulario es exactamente lo que se va a guardar.
 //
-// The three blocks are also what the *review* of stored listings is configured
-// with (`UpdatesForm`), so they live here as `SchedulePicker` and both forms
-// use them. Shared as a component and not as a form: the two schedules answer
-// the same question about different work, they write different keys, and they
-// need different words on screen. Folding them into one form would mean a flag
-// saying which of the two it currently meant, which is exactly the sort of
-// thing that ends up setting the wrong one.
+// Los tres campos son también con lo que se configura la *revisión* de las
+// publicaciones guardadas (`UpdatesForm`), así que viven acá como
+// `SchedulePicker` y los dos formularios los usan. Shared as a component and
+// not as a form: the two schedules answer the same question about different
+// work, they write different keys, and they need different words on screen.
 
 import { useState } from 'react'
 import type { IntervalMode, ScheduleDraft } from '../lib/schedule'
-import {
-  DEFAULT_INTERVAL,
-  DEFAULT_MAX_INTERVAL,
-  defaultSchedule,
-  validateSchedule,
-} from '../lib/schedule'
-import { Field, TagInput, TextInput } from './form'
+import { defaultSchedule, scheduleSummary, validateSchedule } from '../lib/schedule'
+import { Field, TextInput } from './form'
 
 /** The three ways of saying when something repeats. Owned by neither schedule. */
 export interface IntervalDraft {
@@ -30,123 +27,88 @@ export interface IntervalDraft {
   start_at: string[]
 }
 
+/**
+ * The mode the two interval fields imply.
+ *
+ * Read from what is written, never kept apart from it: a "random" mode with an
+ * empty maximum would save a fixed interval while the form said otherwise.
+ */
+function modeOf(interval: string, maxInterval: string): IntervalMode {
+  const low = interval.trim()
+  const high = maxInterval.trim()
+  if (!low && !high) return 'off'
+  return low && high && low !== high ? 'random' : 'fixed'
+}
+
+/** "09:30, 18:00" → the list; empty entries dropped. */
+function parseTimes(text: string): string[] {
+  return text
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+}
+
 interface SchedulePickerProps<T extends IntervalDraft> {
   draft: T
   onChange: (draft: T) => void
-  /** Whether the fixed-times block is open. Held by the parent so it survives. */
-  showTimes: boolean
-  onShowTimes: (show: boolean) => void
-  /** Placeholders and hints differ between searching and reviewing. */
-  fixedHint: string
-  randomHint: string
+  /** The hints differ between searching and reviewing. */
+  intervalHint: string
+  maxIntervalHint: string
   timesHint: string
-  fixedPlaceholder?: string
-  randomPlaceholders?: [string, string]
+  intervalLabel?: string
+  placeholders?: [string, string, string]
 }
 
 export function SchedulePicker<T extends IntervalDraft>({
   draft,
   onChange,
-  showTimes,
-  onShowTimes,
-  fixedHint,
-  randomHint,
+  intervalHint,
+  maxIntervalHint,
   timesHint,
-  fixedPlaceholder = '30m',
-  randomPlaceholders = ['5m', '15m'],
+  intervalLabel = 'Intervalo',
+  placeholders = ['30m', '45m', '08:00'],
 }: SchedulePickerProps<T>) {
-  /** The two interval modes exclude each other: turning one on turns the other off. */
-  function toggleMode(mode: 'fixed' | 'random') {
+  // The times are edited as one text so a half-typed "18:0" is not a value
+  // yet; the list is derived from it on every change.
+  const [times, setTimes] = useState(draft.start_at.join(', '))
+  // Only the low end shows in a fixed schedule: the file may carry the same
+  // value under both keys, and showing it twice would read as a range.
+  const maxShown = draft.mode === 'random' ? draft.maxInterval : ''
+
+  function setInterval(interval: string) {
+    onChange({ ...draft, interval, mode: modeOf(interval, maxShown) })
+  }
+  function setMaxInterval(maxInterval: string) {
     onChange({
       ...draft,
-      mode: draft.mode === mode ? 'off' : mode,
-      interval: draft.interval || DEFAULT_INTERVAL,
-      maxInterval: draft.maxInterval || DEFAULT_MAX_INTERVAL,
+      maxInterval: maxInterval.trim() ? maxInterval : draft.interval,
+      mode: modeOf(draft.interval, maxInterval),
     })
   }
 
   return (
-    <>
-      <div className="schedule-option">
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={draft.mode === 'fixed'}
-            onChange={() => toggleMode('fixed')}
-          />
-          <span>Intervalo fijo</span>
-        </label>
-        <p className="form-field__hint">{fixedHint}</p>
-        {draft.mode === 'fixed' && (
-          <div className="form-grid">
-            <Field label="Cada" hint="Segundos, o texto como “5m”, “30m”, “1h”.">
-              <TextInput
-                value={draft.interval}
-                onChange={(value) => onChange({ ...draft, interval: value })}
-                placeholder={fixedPlaceholder}
-              />
-            </Field>
-          </div>
-        )}
-      </div>
-
-      <div className="schedule-option">
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={draft.mode === 'random'}
-            onChange={() => toggleMode('random')}
-          />
-          <span>Intervalo aleatorio por rango</span>
-        </label>
-        <p className="form-field__hint">{randomHint}</p>
-        {draft.mode === 'random' && (
-          <div className="form-grid">
-            <Field label="Tiempo mínimo" hint="Segundos, o texto como “5m”.">
-              <TextInput
-                value={draft.interval}
-                onChange={(value) => onChange({ ...draft, interval: value })}
-                placeholder={randomPlaceholders[0]}
-              />
-            </Field>
-            <Field label="Tiempo máximo">
-              <TextInput
-                value={draft.maxInterval}
-                onChange={(value) => onChange({ ...draft, maxInterval: value })}
-                placeholder={randomPlaceholders[1]}
-              />
-            </Field>
-          </div>
-        )}
-      </div>
-
-      <div className="schedule-option">
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={showTimes}
-            onChange={(event) => onShowTimes(event.target.checked)}
-          />
-          <span>Horario fijo</span>
-        </label>
-        <p className="form-field__hint">{timesHint}</p>
-        {showTimes && (
-          <div className="form-grid">
-            <Field
-              label="Horarios"
-              wide
-              hint="Formatos: HH:MM (todos los días a esa hora), HH:MM:SS, *:MM (cada hora, en ese minuto) o *:*:SS (cada minuto, en ese segundo)."
-            >
-              <TagInput
-                values={draft.start_at}
-                onChange={(values) => onChange({ ...draft, start_at: values })}
-                placeholder="09:30, 18:00…"
-              />
-            </Field>
-          </div>
-        )}
-      </div>
-    </>
+    <div className="form-grid form-grid--three">
+      <Field label={intervalLabel} hint={intervalHint}>
+        <TextInput
+          value={draft.mode === 'off' ? '' : draft.interval}
+          onChange={setInterval}
+          placeholder={placeholders[0]}
+        />
+      </Field>
+      <Field label="Intervalo máximo" hint={maxIntervalHint}>
+        <TextInput value={maxShown} onChange={setMaxInterval} placeholder={placeholders[1]} />
+      </Field>
+      <Field label="Empezar a las" hint={timesHint}>
+        <TextInput
+          value={times}
+          onChange={(value) => {
+            setTimes(value)
+            onChange({ ...draft, start_at: parseTimes(value) })
+          }}
+          placeholder={placeholders[2]}
+        />
+      </Field>
+    </div>
   )
 }
 
@@ -160,14 +122,12 @@ interface ScheduleFormProps {
 
 export function ScheduleForm({ initial, saving, error, onSubmit }: ScheduleFormProps) {
   const [draft, setDraft] = useState<ScheduleDraft>(initial ?? defaultSchedule())
-  const [showTimes, setShowTimes] = useState((initial?.start_at.length ?? 0) > 0)
   const [localError, setLocalError] = useState<string | null>(null)
 
   function submit() {
-    const next = { ...draft, start_at: showTimes ? draft.start_at : [] }
-    const problem = validateSchedule(next)
+    const problem = validateSchedule(draft)
     setLocalError(problem)
-    if (!problem) onSubmit(next)
+    if (!problem) onSubmit(draft)
   }
 
   return (
@@ -184,24 +144,26 @@ export function ScheduleForm({ initial, saving, error, onSubmit }: ScheduleFormP
         </div>
       )}
 
-      {!initial && (
-        <p className="form-note">
-          Ahora mismo el monitor usa sus valores por defecto: espera entre 30 minutos y 1 hora
-          entre búsquedas. Guarda para fijar la programación tú.
-        </p>
-      )}
+      {/* Lo que rige ahora, antes de los campos: es contra lo que se compara
+          lo que se va a escribir. Sin nada en el archivo son los valores por
+          defecto del monitor, y se dice. */}
+      <div className="panel__row">
+        <span className="badge badge--accent">
+          {initial
+            ? `En marcha ahora: ${scheduleSummary(initial)}`
+            : `Por defecto: ${scheduleSummary(defaultSchedule())} — guarda para fijarla tú`}
+        </span>
+      </div>
 
       <SchedulePicker
         draft={draft}
         onChange={setDraft}
-        showTimes={showTimes}
-        onShowTimes={setShowTimes}
-        fixedHint="Busca cada tanto tiempo, siempre el mismo."
-        randomHint="Antes de cada búsqueda se sortea un tiempo entre el mínimo y el máximo, así el ritmo no es siempre el mismo."
-        timesHint="Busca además a horas exactas del día. Se puede combinar con cualquiera de los dos intervalos, o usarse solo."
+        intervalHint="Cada cuánto vuelve a buscar. Minutos (m), horas (h) o días (d)."
+        maxIntervalHint="Si lo pones, el monitor espera un tiempo al azar entre los dos, para no parecer un robot."
+        timesHint="Hora del primer ciclo del día; varias, separadas por coma. Vacío es apenas arranca."
       />
 
-      <div className="form-actions">
+      <div className="form-actions form-actions--start">
         <button type="submit" className="btn btn--primary" disabled={saving}>
           {saving ? 'Guardando…' : 'Guardar programación'}
         </button>

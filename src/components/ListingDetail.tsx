@@ -9,7 +9,6 @@
 import type { ReactNode } from 'react'
 import type { Listing } from '../lib/normalize'
 import { cleanField, formatDateTime, formatPrice, formatRelative } from '../lib/format'
-import { parsePrice } from '../lib/normalize'
 import { SafeImage } from './SafeImage'
 import { Sparkline } from './Sparkline'
 import { Badge } from './ui'
@@ -200,29 +199,22 @@ export function ListingDetail({ listing, groupName, onDelete }: ListingDetailPro
         {pricePoints.length > 0 && (
           <section className="panel">
             <h2 className="panel__title">Historial de precios</h2>
-            {/* The same sparkline as on the card, with room to breathe. It
-                reads the series the record already carries, so opening a
-                listing costs no extra request. */}
+            <p className="panel__text">
+              Cada escalón es un precio que el monitor vio; el cursor dice cuánto y cuándo.
+            </p>
+            {/* The same chart as on the card, with room to breathe. It reads
+                the series the record already carries, so opening a listing
+                costs no extra request — and every point of it is reachable
+                with the cursor, which is why the list that used to repeat the
+                series underneath is gone. */}
             <div className="detail__trend">
               <Sparkline
                 points={pricePoints}
                 currency={listing.priceCurrency}
                 variant="detail"
+                until={listing.lastSeenMs}
               />
             </div>
-            <ul className="timeline">
-              {pricePoints.map((point, index) => {
-                const parsed = parsePrice(point.price)
-                return (
-                  <li className="timeline__row" key={`${point.ts}-${index}`}>
-                    <span className="timeline__when">{formatDateTime(point.ts)}</span>
-                    <span className="timeline__what">
-                      {formatPrice(parsed.value, parsed.currency || listing.priceCurrency)}
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
           </section>
         )}
 

@@ -68,10 +68,7 @@ export function SearchCard({
               const spec = specOf(marketplace.kind)
               return (
                 <div key={marketplace.name}>
-                  <dt>
-                    <span className={`chip chip--source-${marketplace.kind}`}>{spec.short}</span>{' '}
-                    {spec.label}
-                  </dt>
+                  <dt>{spec.label}</dt>
                   <dd>{platformSummary(platform, marketplace.kind) || 'Sin filtros propios'}</dd>
                 </div>
               )

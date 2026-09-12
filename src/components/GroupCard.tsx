@@ -47,21 +47,31 @@ export function GroupCard({ group, targets, onOpen, onDelete }: GroupCardProps) 
           onClick={onDelete}
           className="icon-btn--overlay"
         />
+        {/* Ámbar siempre: la etiqueta de un grupo es su mínimo, y el mínimo es
+            lo que se vino a ver. */}
         {group.minPrice !== null && (
-          <span className="card__price-tag">{formatPrice(group.minPrice, group.currency)}</span>
+          <span className="card__price-tag card__price-tag--best">
+            {formatPrice(group.minPrice, group.currency)}
+          </span>
         )}
       </div>
 
       <div className="card__body">
         <h3 className="card__title" title={group.name}>{group.name}</h3>
 
+        {/* The minimum is on the tag over the photo; the body says what the rest
+            of the market asks, so the tag can be read as a bargain or not. */}
         <div className="card__stats">
           <Stat
-            label="Precio mínimo"
-            tone="accent"
-            value={formatPrice(group.minPrice, group.currency)}
+            label="Promedio"
+            tone={group.avgPrice === null ? 'muted' : 'default'}
+            value={formatPrice(group.avgPrice, group.currency)}
           />
-          <Stat label="Precio promedio" value={formatPrice(group.avgPrice, group.currency)} />
+          <Stat
+            label="Máximo"
+            tone={group.maxPrice === null ? 'muted' : 'default'}
+            value={formatPrice(group.maxPrice, group.currency)}
+          />
         </div>
 
         {headline && (
@@ -70,13 +80,12 @@ export function GroupCard({ group, targets, onOpen, onDelete }: GroupCardProps) 
               (headline.difference as number) <= 0 ? 'under' : 'over'
             }`}
           >
-            <span className="target-line__label">{`Objetivo ${headline.label}`}</span>
             <strong>
               {(headline.difference as number) === 0
-                ? 'Justo en el objetivo'
+                ? `Justo en tu objetivo en ${headline.label}`
                 : `${formatPrice(Math.abs(headline.difference as number), group.currency)} ${
-                    (headline.difference as number) < 0 ? 'por debajo' : 'por encima'
-                  }`}
+                    (headline.difference as number) < 0 ? 'bajo' : 'sobre'
+                  } tu objetivo en ${headline.label}`}
             </strong>
           </p>
         )}
@@ -120,10 +129,11 @@ export function GroupCard({ group, targets, onOpen, onDelete }: GroupCardProps) 
               {group.rejectedCount} descartadas
             </span>
           )}
-          {group.lastSeenMs > 0 && (
-            <span className="card__timestamp">Visto {formatRelative(group.lastSeenMs)}</span>
-          )}
         </div>
+
+        {group.lastSeenMs > 0 && (
+          <span className="card__timestamp">Visto {formatRelative(group.lastSeenMs)}</span>
+        )}
       </div>
     </article>
   )

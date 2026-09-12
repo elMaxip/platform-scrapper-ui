@@ -135,18 +135,21 @@ export function GroupView({
       <section className="summary">
         <div className="summary__stats">
           <Stat
-            label="Precio mínimo"
+            label="Más barata"
             tone="accent"
             value={formatPrice(group.minPrice, group.currency)}
           />
-          <Stat label="Precio promedio" value={formatPrice(group.avgPrice, group.currency)} />
-          <Stat label="Precio máximo" value={formatPrice(group.maxPrice, group.currency)} />
-          <Stat label="Publicaciones" value={formatListingCount(group.count)} />
+          <Stat label="Promedio" value={formatPrice(group.avgPrice, group.currency)} />
+          <Stat label="Máximo" value={formatPrice(group.maxPrice, group.currency)} />
+          <Stat label="Publicaciones" value={String(group.count)} />
+          {group.dropCount > 0 && (
+            <Stat label="Bajaron de precio" tone="drop" value={String(group.dropCount)} />
+          )}
           {group.rejectedCount > 0 && (
             <Stat
-              label="Descartadas por filtros"
+              label="Descartadas"
               tone="muted"
-              value={formatListingCount(group.rejectedCount)}
+              value={String(group.rejectedCount)}
             />
           )}
         </div>
@@ -223,7 +226,7 @@ export function GroupView({
 
       {readings.length > 0 && (
         <section className="panel panel--targets">
-          <h2 className="panel__title">Precio objetivo</h2>
+          <h2 className="panel__title">Tu objetivo, y dónde está el mercado</h2>
           <p className="panel__text">
             Se compara con la publicación válida más barata de cada plataforma. El objetivo se
             define en la búsqueda, dentro de cada plataforma.

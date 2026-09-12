@@ -21,6 +21,7 @@ import {
 } from '../lib/pricePatternSets'
 import { PATTERN_EXAMPLES, compilePattern, describePattern } from '../lib/pricePatterns'
 import { ConfirmDialog } from './ConfirmDialog'
+import { Modal } from './Modal'
 import { Field, TagInput, TextInput } from './form'
 
 interface PricePatternsPanelProps {
@@ -49,6 +50,7 @@ function PatternReadback({ patterns }: { patterns: string[] }) {
   )
 }
 
+/** The editor, in a modal — the same one the regions use, for the same reason. */
 function PricePatternSetForm({
   initial,
   saving,
@@ -62,6 +64,7 @@ function PricePatternSetForm({
 }) {
   const [draft, setDraft] = useState<PricePatternSetDraft>(initial)
   const [error, setError] = useState<string | null>(null)
+  const isNew = initial.name === ''
 
   function submit() {
     const problem = validatePricePatternSet(draft)
@@ -70,73 +73,86 @@ function PricePatternSetForm({
   }
 
   return (
-    <form
-      className="form"
-      onSubmit={(event) => {
-        event.preventDefault()
-        submit()
-      }}
+    <Modal
+      title={isNew ? 'Nueva lista de patrones' : `Editar lista “${initial.name}”`}
+      subtitle="Precios que no son precios, con nombre. Se aplican antes que el mínimo, el máximo y el objetivo."
+      busy={saving}
+      onClose={onCancel}
+      footer={
+        <>
+          <button type="button" className="btn" disabled={saving} onClick={onCancel}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="price-pattern-set-form"
+            className="btn btn--primary"
+            disabled={saving}
+          >
+            {saving ? 'Guardando…' : 'Guardar lista'}
+          </button>
+        </>
+      }
     >
       {error && (
         <div className="form-error" role="alert">
           {error}
         </div>
       )}
-
-      <div className="form-grid">
-        <Field
-          label="Nombre"
-          hint="Con esto la eliges al crear una búsqueda. Por ejemplo “basura” o “regalos”."
-        >
-          <TextInput
-            value={draft.name}
-            onChange={(value) => setDraft({ ...draft, name: value })}
-            placeholder="basura"
-          />
-        </Field>
-        <Field label="Descripción" hint="Opcional, solo para que la reconozcas.">
-          <TextInput
-            value={draft.description}
-            onChange={(value) => setDraft({ ...draft, description: value })}
-            placeholder="Rellenos típicos de formulario"
-          />
-        </Field>
-        <Field
-          label="Patrones"
-          wide
-          hint={
-            <>
-              Se aplican <em>antes</em> que el mínimo, el máximo y el objetivo: un precio basura
-              no es una publicación barata ni una cara, es una publicación cuyo precio no se sabe.
-              Las formas que se aceptan:{' '}
-              {PATTERN_EXAMPLES.map((example, index) => (
-                <span key={example.pattern}>
-                  {index > 0 ? ', ' : ''}
-                  <code>{example.pattern}</code> ({example.meaning})
-                </span>
-              ))}
-              .
-            </>
-          }
-        >
-          <TagInput
-            values={draft.patterns}
-            onChange={(values) => setDraft({ ...draft, patterns: values })}
-            placeholder="9*"
-          />
-          <PatternReadback patterns={draft.patterns} />
-        </Field>
-      </div>
-
-      <div className="form-actions form-actions--start">
-        <button type="submit" className="btn btn--primary" disabled={saving}>
-          {saving ? 'Guardando…' : 'Guardar lista'}
-        </button>
-        <button type="button" className="btn" disabled={saving} onClick={onCancel}>
-          Cancelar
-        </button>
-      </div>
-    </form>
+      <form
+        id="price-pattern-set-form"
+        className="form form--flush"
+        onSubmit={(event) => {
+          event.preventDefault()
+          submit()
+        }}
+      >
+        <div className="form-grid">
+          <Field
+            label="Nombre"
+            hint="Con esto la eliges al crear una búsqueda. Por ejemplo “basura” o “regalos”."
+          >
+            <TextInput
+              value={draft.name}
+              onChange={(value) => setDraft({ ...draft, name: value })}
+              placeholder="basura"
+            />
+          </Field>
+          <Field label="Descripción" hint="Opcional, solo para que la reconozcas.">
+            <TextInput
+              value={draft.description}
+              onChange={(value) => setDraft({ ...draft, description: value })}
+              placeholder="Rellenos típicos de formulario"
+            />
+          </Field>
+          <Field
+            label="Patrones"
+            wide
+            hint={
+              <>
+                Se aplican <em>antes</em> que el mínimo, el máximo y el objetivo: un precio basura
+                no es una publicación barata ni una cara, es una publicación cuyo precio no se sabe.
+                Las formas que se aceptan:{' '}
+                {PATTERN_EXAMPLES.map((example, index) => (
+                  <span key={example.pattern}>
+                    {index > 0 ? ', ' : ''}
+                    <code>{example.pattern}</code> ({example.meaning})
+                  </span>
+                ))}
+                .
+              </>
+            }
+          >
+            <TagInput
+              values={draft.patterns}
+              onChange={(values) => setDraft({ ...draft, patterns: values })}
+              placeholder="9*"
+            />
+            <PatternReadback patterns={draft.patterns} />
+          </Field>
+        </div>
+      </form>
+    </Modal>
   )
 }
 
@@ -167,7 +183,7 @@ export function PricePatternsPanel({
         </div>
       )}
 
-      {sets.length === 0 && editing === null && (
+      {sets.length === 0 && (
         <p className="panel__text panel__text--dim">
           Todavía no guardaste ninguna lista. No es obligatorio: una búsqueda puede llevar sus
           patrones escritos directamente. Guardar una lista sirve cuando vas a usar los mismos
@@ -219,7 +235,21 @@ export function PricePatternsPanel({
         </ul>
       )}
 
-      {draft ? (
+      <div className="form-actions form-actions--start">
+        <button
+          type="button"
+          className="btn"
+          disabled={saving}
+          onClick={() => {
+            setError(null)
+            setEditing('')
+          }}
+        >
+          Nueva lista
+        </button>
+      </div>
+
+      {draft && (
         <PricePatternSetForm
           key={editing}
           initial={draft}
@@ -232,20 +262,6 @@ export function PricePatternsPanel({
             })
           }}
         />
-      ) : (
-        <div className="form-actions form-actions--start">
-          <button
-            type="button"
-            className="btn"
-            disabled={saving}
-            onClick={() => {
-              setError(null)
-              setEditing('')
-            }}
-          >
-            Agregar lista
-          </button>
-        </div>
       )}
 
       {pendingRemove && (

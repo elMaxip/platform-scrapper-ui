@@ -3,6 +3,9 @@
 // One entry is one `[ai.*]` section: a provider, a model and the credentials.
 // A search then ticks the ones it wants, so adding a provider never touches
 // how searches are written.
+//
+// The editor opens in a modal, the same one the users panel uses, so that the
+// right-hand column of Settings keeps its height while a service is written.
 
 import { useState } from 'react'
 import type { AiServiceDraft } from '../lib/aiServices'
@@ -15,6 +18,7 @@ import {
 } from '../lib/aiServices'
 import { Field, Select, TextInput } from './form'
 import { ConfirmDialog } from './ConfirmDialog'
+import { Modal } from './Modal'
 
 interface AiServicesPanelProps {
   services: AiServiceDraft[]
@@ -46,127 +50,21 @@ export function AiServicesPanel({ services, saving, onSave, onDelete }: AiServic
     if (!failure) setEditing(null)
   }
 
-  if (editing) {
-    const draft = editing.draft
-    const spec = providerSpec(draft.provider)
-    const set = <K extends keyof AiServiceDraft>(key: K, value: AiServiceDraft[K]) =>
-      setEditing({ ...editing, draft: { ...draft, [key]: value } })
-
-    return (
-      <>
-        {error && (
-          <div className="form-error" role="alert">
-            {error}
-          </div>
-        )}
-        <form
-          className="form form--flush"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void submit()
-          }}
-        >
-          <div className="form-grid">
-            <Field
-              label="Nombre"
-              hint={
-                editing.original
-                  ? 'No se puede cambiar: las búsquedas se refieren a este nombre.'
-                  : 'Como lo verás al elegir el servicio en una búsqueda.'
-              }
-            >
-              <TextInput
-                value={draft.name}
-                onChange={(value) => set('name', value)}
-                placeholder="openai"
-                disabled={editing.original !== null}
-              />
-            </Field>
-            <Field label="Proveedor" hint={spec.hint}>
-              <Select
-                value={draft.provider}
-                onChange={(value) => set('provider', value)}
-                choices={PROVIDER_CHOICES}
-              />
-            </Field>
-            <Field
-              label="Modelo"
-              hint={`En blanco usa ${spec.defaultModel}.`}
-            >
-              <TextInput
-                value={draft.model}
-                onChange={(value) => set('model', value)}
-                placeholder={spec.defaultModel}
-              />
-            </Field>
-            {spec.needsApiKey && (
-              <Field label="API key" hint="Se guarda enmascarada: el navegador nunca la vuelve a ver.">
-                <TextInput
-                  value={draft.api_key}
-                  onChange={(value) => set('api_key', value)}
-                  placeholder="sk-…"
-                />
-              </Field>
-            )}
-            <Field
-              label="Dirección del servicio"
-              hint={
-                spec.needsBaseUrl
-                  ? 'Obligatoria: dónde está corriendo el modelo.'
-                  : 'Solo si usas un proxy o una API compatible en otra dirección.'
-              }
-            >
-              <TextInput
-                value={draft.base_url}
-                onChange={(value) => set('base_url', value)}
-                placeholder={spec.needsBaseUrl ? 'http://localhost:11434/v1' : ''}
-              />
-            </Field>
-            <Field label="Tiempo de espera" hint="Segundos antes de darse por vencido.">
-              <TextInput
-                value={draft.timeout}
-                onChange={(value) => set('timeout', value)}
-                placeholder="60"
-              />
-            </Field>
-            <Field label="Reintentos" hint="Cuántas veces reintentar si el servicio falla.">
-              <TextInput
-                value={draft.max_retries}
-                onChange={(value) => set('max_retries', value)}
-                placeholder="10"
-              />
-            </Field>
-          </div>
-
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={draft.enabled}
-              onChange={(event) => set('enabled', event.target.checked)}
-            />
-            <span>Activo</span>
-          </label>
-
-          <div className="form-actions">
-            <button
-              type="button"
-              className="btn"
-              disabled={saving}
-              onClick={() => {
-                setEditing(null)
-                setError(null)
-              }}
-            >
-              Cancelar
-            </button>
-            <button type="submit" className="btn btn--primary" disabled={saving}>
-              {saving ? 'Guardando…' : 'Guardar servicio'}
-            </button>
-          </div>
-        </form>
-      </>
-    )
+  function close() {
+    setEditing(null)
+    setError(null)
   }
+
+  const editor = editing && (
+    <AiServiceEditor
+      editing={editing}
+      error={error}
+      saving={saving}
+      onChange={(draft) => setEditing({ ...editing, draft })}
+      onSubmit={() => void submit()}
+      onClose={close}
+    />
+  )
 
   return (
     <>
@@ -211,18 +109,20 @@ export function AiServicesPanel({ services, saving, onSave, onDelete }: AiServic
         </ul>
       )}
 
-      <div className="form-actions">
+      <div className="form-actions form-actions--start">
         <button
           type="button"
-          className="btn btn--primary"
+          className="btn"
           onClick={() => {
             setError(null)
             setEditing({ draft: emptyAiService(), original: null })
           }}
         >
-          Nuevo servicio de IA
+          Nuevo servicio
         </button>
       </div>
+
+      {editor}
 
       {pendingDelete && (
         <ConfirmDialog
@@ -240,5 +140,146 @@ export function AiServicesPanel({ services, saving, onSave, onDelete }: AiServic
         />
       )}
     </>
+  )
+}
+
+/** The form itself, in a modal. The footer buttons live outside the scroll. */
+function AiServiceEditor({
+  editing,
+  error,
+  saving,
+  onChange,
+  onSubmit,
+  onClose,
+}: {
+  editing: { draft: AiServiceDraft; original: string | null }
+  error: string | null
+  saving: boolean
+  onChange: (draft: AiServiceDraft) => void
+  onSubmit: () => void
+  onClose: () => void
+}) {
+  const draft = editing.draft
+  const spec = providerSpec(draft.provider)
+  const set = <K extends keyof AiServiceDraft>(key: K, value: AiServiceDraft[K]) =>
+    onChange({ ...draft, [key]: value })
+
+  return (
+    <Modal
+      title={editing.original ? `Editar servicio “${editing.original}”` : 'Nuevo servicio de IA'}
+      subtitle="Un proveedor, un modelo y sus credenciales. Cada búsqueda elige después cuáles usar."
+      busy={saving}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" disabled={saving} onClick={onClose}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="ai-service-form"
+            className="btn btn--primary"
+            disabled={saving}
+          >
+            {saving ? 'Guardando…' : 'Guardar servicio'}
+          </button>
+        </>
+      }
+    >
+      {error && (
+        <div className="form-error" role="alert">
+          {error}
+        </div>
+      )}
+      <form
+        id="ai-service-form"
+        className="form form--flush"
+        onSubmit={(event) => {
+          event.preventDefault()
+          onSubmit()
+        }}
+      >
+        <div className="form-grid">
+          <Field
+            label="Nombre"
+            hint={
+              editing.original
+                ? 'No se puede cambiar: las búsquedas se refieren a este nombre.'
+                : 'Como lo verás al elegir el servicio en una búsqueda.'
+            }
+          >
+            <TextInput
+              value={draft.name}
+              onChange={(value) => set('name', value)}
+              placeholder="openai"
+              disabled={editing.original !== null}
+            />
+          </Field>
+          <Field label="Proveedor" hint={spec.hint}>
+            <Select
+              value={draft.provider}
+              onChange={(value) => set('provider', value)}
+              choices={PROVIDER_CHOICES}
+            />
+          </Field>
+          <Field
+            label="Modelo"
+            hint={`En blanco usa ${spec.defaultModel}.`}
+          >
+            <TextInput
+              value={draft.model}
+              onChange={(value) => set('model', value)}
+              placeholder={spec.defaultModel}
+            />
+          </Field>
+          {spec.needsApiKey && (
+            <Field label="API key" hint="Se guarda enmascarada: el navegador nunca la vuelve a ver.">
+              <TextInput
+                value={draft.api_key}
+                onChange={(value) => set('api_key', value)}
+                placeholder="sk-…"
+              />
+            </Field>
+          )}
+          <Field
+            label="Dirección del servicio"
+            hint={
+              spec.needsBaseUrl
+                ? 'Obligatoria: dónde está corriendo el modelo.'
+                : 'Solo si usas un proxy o una API compatible en otra dirección.'
+            }
+          >
+            <TextInput
+              value={draft.base_url}
+              onChange={(value) => set('base_url', value)}
+              placeholder={spec.needsBaseUrl ? 'http://localhost:11434/v1' : ''}
+            />
+          </Field>
+          <Field label="Tiempo de espera" hint="Segundos antes de darse por vencido.">
+            <TextInput
+              value={draft.timeout}
+              onChange={(value) => set('timeout', value)}
+              placeholder="60"
+            />
+          </Field>
+          <Field label="Reintentos" hint="Cuántas veces reintentar si el servicio falla.">
+            <TextInput
+              value={draft.max_retries}
+              onChange={(value) => set('max_retries', value)}
+              placeholder="10"
+            />
+          </Field>
+        </div>
+
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={draft.enabled}
+            onChange={(event) => set('enabled', event.target.checked)}
+          />
+          <span>Activo</span>
+        </label>
+      </form>
+    </Modal>
   )
 }

@@ -40,7 +40,7 @@ export function DeleteButton({ label, onClick, className = '' }: DeleteButtonPro
 interface StatProps {
   label: string
   value: ReactNode
-  tone?: 'default' | 'accent' | 'muted'
+  tone?: 'default' | 'accent' | 'muted' | 'drop'
 }
 
 export function Stat({ label, value, tone = 'default' }: StatProps) {

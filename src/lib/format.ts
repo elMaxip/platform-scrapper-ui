@@ -73,6 +73,17 @@ export function formatDateTime(iso: string | undefined): string {
   return dateFormatter.format(new Date(ms))
 }
 
+const dayFormatter = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' })
+
+/**
+ * Just the day: "18 ago". For the ends of a price chart, where the year is
+ * the same at both ends nearly always and the time of day is never the point.
+ */
+export function formatDay(ms: number): string {
+  if (!ms || !Number.isFinite(ms)) return ''
+  return dayFormatter.format(new Date(ms)).replace(/\.$/, '')
+}
+
 const relativeFormatter = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' })
 
 const RELATIVE_STEPS: [Intl.RelativeTimeFormatUnit, number][] = [

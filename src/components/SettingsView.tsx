@@ -10,10 +10,8 @@
 import { useState } from 'react'
 import type { ConfigState } from '../hooks/useConfig'
 import { alertsSummary } from '../lib/alerts'
-import { DEFAULT_FACEBOOK_LANGUAGE, specOf } from '../lib/platforms'
-import { reviewSummary } from '../lib/reviewSchedule'
-import { DEFAULT_INTERVAL, DEFAULT_MAX_INTERVAL, hasSchedule, scheduleSummary } from '../lib/schedule'
-import { updatesSummary } from '../lib/updates'
+import { specOf } from '../lib/platforms'
+import { hasSchedule } from '../lib/schedule'
 import { AiServicesPanel } from './AiServicesPanel'
 import { PricePatternsPanel } from './PricePatternsPanel'
 import { RegionsPanel } from './RegionsPanel'
@@ -68,11 +66,13 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
   return (
     <>
       <header className="page-head">
-        <h2 className="page-head__title">Ajustes</h2>
-        <p className="page-head__sub">
-          Lo que vale para todo el sistema. Lo que se busca y con qué filtros se define en cada
-          búsqueda.
-        </p>
+        <div className="page-head__text">
+          <h2 className="page-head__title">Ajustes</h2>
+          <p className="page-head__sub">
+            Lo que vale para todo el sistema. Lo que se busca y con qué filtros se define en
+            cada búsqueda.
+          </p>
+        </div>
       </header>
 
       {notice && (
@@ -84,6 +84,11 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
         </div>
       )}
 
+      {/* Dos columnas: a la izquierda lo que se configura (formularios), a la
+          derecha lo que se guarda y se elige por nombre desde las búsquedas
+          (regiones, listas de patrones, usuarios, servicios de IA). */}
+      <div className="settings-grid">
+      <div className="settings-grid__main">
       {config.legacy.needed && (
         <section className="panel panel--warn">
           <h3 className="panel__title">Configuración antigua por plataforma</h3>
@@ -124,23 +129,17 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
       <section className="panel">
         <h3 className="panel__title">Programación del scraping</h3>
         <p className="panel__text">
-          Cuándo busca el monitor. Vale para todas las búsquedas y todas las plataformas — en
-          marcha ahora:{' '}
-          <strong>
-            {config.schedule
-              ? scheduleSummary(config.schedule)
-              : `cada ${DEFAULT_INTERVAL} – ${DEFAULT_MAX_INTERVAL} (al azar, por defecto)`}
-          </strong>
-          . Una búsqueda puede llevarle la contraria poniéndose la suya, en su propio formulario;
+          Cuándo busca el monitor. Vale para todas las búsquedas y todas las plataformas. Una
+          búsqueda puede llevarle la contraria poniéndose la suya en su propio formulario;
           guardar esto no le cambia nada a las que ya la tienen.
+          {ownSchedules.length > 0 && (
+            <>
+              {' '}
+              No la usan: <strong>{ownSchedules.join(', ')}</strong> — para devolverlas a esta,
+              vacía los tres campos en la búsqueda.
+            </>
+          )}
         </p>
-        {ownSchedules.length > 0 && (
-          <p className="panel__text">
-            No la usan: <strong>{ownSchedules.join(', ')}</strong> — cada una corre con la
-            programación que tiene escrita. Para devolverlas a esta, apaga las tres casillas en
-            la búsqueda.
-          </p>
-        )}
         <ScheduleForm
           key={config.file?.mtime ?? 'schedule'}
           initial={config.schedule}
@@ -163,10 +162,9 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
         <h3 className="panel__title">Cambios mientras el scraper está trabajando</h3>
         <p className="panel__text">
           El monitor lee el archivo mientras busca, no solo entre búsquedas: cualquier cambio
-          entra en segundos y aparece de inmediato en <strong>Estado</strong>. Lo que se
-          configura acá es lo único que el monitor no puede adivinar — qué hacer cuando lo que
-          cambiaste es <em>justamente la búsqueda que está corriendo</em>. En ninguno de los dos
-          casos se detiene el scraper: siempre sigue con la búsqueda que venga.
+          entra en segundos. Lo que se configura acá es lo único que no puede adivinar — qué
+          hacer cuando lo que cambiaste es justamente la búsqueda que está corriendo. En ningún
+          caso se detiene: siempre sigue con la que venga.
         </p>
         {liveError && (
           <div className="form-error" role="alert">
@@ -178,20 +176,8 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
           <Field
             label="Al modificar una búsqueda en ejecución"
             wide
-            hint={
-              <>
-                Activado, el scraper toma los valores nuevos y <strong>sigue con la misma
-                búsqueda</strong>: bajar un precio máximo no es una orden de abandonar una
-                página ya cargada. Desactivado, corta esa búsqueda y pasa a la siguiente, que es
-                lo que hacía siempre.{' '}
-                <strong>Ojo con lo que no alcanza a cambiar:</strong> los filtros que se leen
-                publicación por publicación (palabras clave, vendedores, ubicación permitida,
-                puntaje mínimo, prompts) valen desde la siguiente publicación; la ciudad, el
-                rango de precio y las frases de búsqueda ya se gastaron armando la consulta que
-                está recorriendo, así que rigen desde la próxima vez. El scraper dice cuáles
-                fueron cuáles en <strong>Estado → Configuración en uso</strong>.
-              </>
-            }
+            hint="Activado, el scraper toma los valores nuevos y sigue con la misma búsqueda. Desactivado, corta esa búsqueda y pasa a la siguiente. Los filtros por publicación (palabras, vendedores, puntaje) valen desde la siguiente publicación; la ciudad, el rango de precio y las frases ya se gastaron armando la consulta y rigen desde la próxima vez."
+
           >
             <label className="checkbox">
               <input
@@ -213,23 +199,12 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
             </label>
           </Field>
 
-          <Field
-            label="Al eliminar una búsqueda en ejecución"
-            wide
-            hint={
-              <>
-                Eliminar algo normalmente significa ahora, y ese es el valor por defecto. La otra
-                opción existe para una búsqueda que está por terminar: alcanza a notificar lo que
-                encontró y recién después desaparece. En los dos casos el scraper continúa con la
-                siguiente búsqueda.
-              </>
-            }
-          >
+          <Field label="Al eliminar una búsqueda en ejecución" wide>
             <div className="radio-group">
               {(
                 [
                   ['stop', 'Terminar la búsqueda inmediatamente'],
-                  ['finish', 'Permitir que termine normalmente'],
+                  ['finish', 'Permitir que termine normalmente y avise lo que encontró'],
                 ] as const
               ).map(([value, label]) => (
                 <label className="radio" key={value}>
@@ -265,9 +240,7 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
         <p className="panel__text">
           Además de buscar publicaciones nuevas, el monitor vuelve a abrir las que ya tiene para
           ver si cambió el precio, si se vendieron o si el enlace murió. Es lo que mantiene vivos
-          el historial de precios y la eliminación automática. Ahora mismo:{' '}
-          <strong>{reviewSummary(config.review)}</strong> ·{' '}
-          <strong>{updatesSummary(config.updates)}</strong>. En{' '}
+          el historial de precios, las bajadas y la eliminación automática. En{' '}
           <a className="link" href="#/estado">
             Estado
           </a>{' '}
@@ -295,7 +268,9 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
       <section className="panel">
         <h3 className="panel__title">Avisos</h3>
         <p className="panel__text">
-          Cómo llegan las notificaciones a los usuarios configurados más abajo. Ahora mismo:{' '}
+          Cómo llegan las notificaciones a los usuarios de la derecha. Cada casilla es un motivo
+          por el que puede salir un mensaje; en todos los casos solo se avisan publicaciones que
+          pasaron todos los filtros de la búsqueda. Ahora mismo:{' '}
           <strong>{alertsSummary(config.alerts)}</strong>.
         </p>
         {alertsError && (
@@ -308,17 +283,7 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
             preguntas de abajo describen un mensaje que solo existe si alguna
             de estas tres está encendida. */}
         <div className="form-grid">
-          <Field
-            label="Qué avisar"
-            wide
-            hint={
-              <>
-                Cada casilla es un <strong>motivo</strong> por el que puede salir un mensaje. En
-                todos los casos vale la misma regla: solo se avisan publicaciones que pasaron
-                todos los filtros activos de la búsqueda.
-              </>
-            }
-          >
+          <Field label="Qué avisar" wide>
             <label className="checkbox checkbox--described">
               <input
                 type="checkbox"
@@ -335,10 +300,9 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
                 }}
               />
               <span>
-                Enviar todas las publicaciones nuevas
+                Publicaciones nuevas
                 <small>
-                  Una publicación que no existía antes en la caché. Se avisa una sola vez: una vez
-                  avisada como nueva, no vuelve a serlo. Es lo que el monitor hizo siempre.
+                  Lo que el monitor hizo siempre: cada publicación que pasa los filtros, una vez.
                 </small>
               </span>
             </label>
@@ -358,11 +322,10 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
                 }}
               />
               <span>
-                Avisar cuando una publicación conocida baje de precio
+                Bajadas de precio
                 <small>
-                  Se compara contra el precio que tenía la última vez que te avisamos de ella, no
-                  contra el tachado del vendedor. El mensaje lleva el precio anterior, el nuevo, la
-                  diferencia y el porcentaje.
+                  La avisa la revisión, no la búsqueda: se compara con lo último que se te dijo de
+                  esa publicación.
                 </small>
               </span>
             </label>
@@ -382,83 +345,50 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
                 }}
               />
               <span>
-                Avisarme cuando aparezca el precio más bajo (top 1)
+                Nueva más barata del grupo (top 1)
                 <small>
-                  Es el único aviso que no habla de <em>una</em> publicación sino de la búsqueda
-                  entera: “lo más barato que hay ahora son $359.990”. Se revisa al terminar cada
-                  búsqueda y cada ciclo de revisión, y solo sale cuando el número{' '}
-                  <strong>baja</strong> — otra publicación al mismo precio no es noticia. Viene
-                  apagado porque es comportamiento nuevo.
+                  Solo cuando el mínimo de la búsqueda entera baja. Apagado por defecto porque
+                  manda mensajes que nadie pidió todavía.
                 </small>
               </span>
             </label>
           </Field>
 
-          <Field
-            label="Notificaciones inmediatas"
-            wide
-            hint={
-              <>
-                Desactivado (por defecto), el scraper termina de revisar la plataforma y recién
-                ahí manda <strong>un solo aviso</strong> con todo lo que encontró. Activado,
-                cada publicación que pasa los filtros y queda validada se avisa{' '}
-                <strong>en el momento</strong>, sin esperar al resto de la búsqueda.
-                <br />
-                Sirve cuando una plataforma tarda media hora en recorrerse y lo bueno se vende
-                en diez: la publicación que valía la pena apareció en el minuto dos.{' '}
-                <strong>El costo es el mensaje:</strong> una búsqueda que encuentra seis
-                publicaciones pasa de mandar un aviso a mandar seis. El envío nunca frena el
-                scraping —sale por su propia vía— así que activarlo no hace la búsqueda más
-                lenta. Vale para todos los servicios configurados (Telegram, correo, Pushbullet,
-                ntfy, Pushover).
-              </>
-            }
-          >
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={config.alerts.immediate}
-                disabled={saving}
-                onChange={(event) => {
-                  const on = event.target.checked
-                  void run(
-                    () =>
-                      config.saveAlerts({ ...config.alerts, immediate: on }),
-                    on
-                      ? 'Cada publicación válida se avisará apenas aparezca.'
-                      : 'Los avisos volverán a salir juntos al terminar cada búsqueda.',
-                  ).then(setAlertsError)
-                }}
-              />
-              <span>Avisar apenas se encuentre una publicación válida</span>
-            </label>
+          {/* Dos opciones excluyentes y no una casilla: "apenas" y "al
+              terminar" son las dos respuestas, y una casilla apagada no dice
+              cuál de las dos es. */}
+          <Field label="Cuándo sale el aviso" wide>
+            <div className="radio-group">
+              {(
+                [
+                  [true, 'Apenas se encuentra cada publicación'],
+                  [false, 'Al terminar la búsqueda, todo junto en un mensaje'],
+                ] as const
+              ).map(([value, label]) => (
+                <label className="radio" key={String(value)}>
+                  <input
+                    type="radio"
+                    name="alerts-immediate"
+                    checked={config.alerts.immediate === value}
+                    disabled={saving}
+                    onChange={() => {
+                      void run(
+                        () => config.saveAlerts({ ...config.alerts, immediate: value }),
+                        value
+                          ? 'Cada publicación válida se avisará apenas aparezca.'
+                          : 'Los avisos volverán a salir juntos al terminar cada búsqueda.',
+                      ).then(setAlertsError)
+                    }}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
           </Field>
 
           <Field
-            label="Máximo de palabras de descripción"
-            hint={
-              <>
-                Cuántas palabras del texto que escribió el vendedor se muestran en el aviso.{' '}
-                <strong>Las descripciones más largas se cortan</strong> y el mensaje lo indica
-                con “...”. La publicación guardada no se toca: el texto completo se sigue viendo
-                en la ficha, en la exportación y lo sigue leyendo la IA — el límite es solo para
-                el aviso.
-                <br />
-                <strong>Se cuentan palabras y no líneas a propósito:</strong> una línea no es
-                una propiedad del texto sino de la pantalla que lo muestra, así que “5 líneas”
-                son cinco cortas en un computador y quince arrastradas en el teléfono. Y un
-                vendedor que escribe todo de corrido, sin apretar Enter, tiene una descripción
-                de <em>una</em> línea — un límite por líneas no la tocaba y el mensaje llegaba
-                enorme igual. Las palabras se cuentan igual en todas partes.
-                <br />
-                Existe porque hay vendedores (sobre todo en Mercado Libre) que pegan el
-                catálogo entero en la descripción, y eso deja el precio enterrado en medio de
-                una pared de texto. Peor: <strong>algunos servicios tienen su propio límite</strong>{' '}
-                —Telegram rechaza cualquier mensaje de más de 4096 caracteres y no entrega nada—
-                así que un aviso demasiado largo no llega cortado, no llega. Con 0 no se corta
-                nada; el mensaje igual se ajusta al límite del servicio antes de enviarse.
-              </>
-            }
+            label="Palabras de descripción"
+            hint="Cuántas palabras de la descripción lleva el mensaje. 0 es sin descripción."
           >
             <input
               // Uncontrolled, so what is typed is not fought over on every
@@ -466,6 +396,7 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
               // when it is remounted. The key is what remounts it after a save
               // or an edit made to the file from somewhere else.
               key={config.file?.mtime ?? 'alerts'}
+              className="input"
               type="number"
               min={0}
               max={200}
@@ -495,12 +426,52 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
       </section>
 
       <section className="panel">
+        <h3 className="panel__title">Configuración general del scraper</h3>
+        <p className="panel__text">
+          Lo que vale para el scraper entero. El usuario y la contraseña de Facebook no se editan
+          desde aquí: el servidor los entrega enmascarados y los conserva al guardar.
+        </p>
+        {platformError && (
+          <div className="form-error" role="alert">
+            {platformError}
+          </div>
+        )}
+
+        <label className="checkbox checkbox--described">
+          <input
+            type="checkbox"
+            checked={config.parallelMarketplaces}
+            onChange={(event) => {
+              const on = event.target.checked
+              void run(
+                () => config.saveParallelMarketplaces(on),
+                on
+                  ? 'Las plataformas buscarán en paralelo, cada una con su navegador.'
+                  : 'Las plataformas volverán a buscar por turnos, en un solo navegador.',
+              ).then(setPlatformError)
+            }}
+          />
+          <span>
+            Buscar en las plataformas en paralelo, cada una con su propio navegador
+            <small>
+              Activado por defecto. Que una plataforma se demore, falle o la canceles no retrasa
+              a la otra. El costo es un navegador por plataforma, con su memoria: desactívalo si
+              la máquina lo sufre — entonces la cola alterna entre plataformas en un solo
+              navegador.
+            </small>
+          </span>
+        </label>
+      </section>
+
+      </div>
+
+      <div className="settings-grid__side">
+      <section className="panel">
         <h3 className="panel__title">Regiones guardadas</h3>
         <p className="panel__text">
-          Un conjunto de ciudades de Facebook con un nombre tuyo. Facebook no busca por nombre de
-          ciudad sino por un id que sale de la URL de Marketplace, y repetir ese id en cada
-          búsqueda es la forma más fácil de terminar buscando en el lugar equivocado sin
-          enterarte. Defínelo una vez acá y eliégelo por nombre al crear cada búsqueda.
+          Un conjunto de ciudades de Facebook con un nombre tuyo. Facebook busca por un id que
+          sale de la URL, no por nombre; defínelo una vez acá y elígelo por nombre en cada
+          búsqueda.
         </p>
         <RegionsPanel
           regions={config.regions}
@@ -523,13 +494,9 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
       <section className="panel">
         <h3 className="panel__title">Patrones de precios guardados</h3>
         <p className="panel__text">
-          Una lista de patrones de precios excluidos con un nombre tuyo. Los precios basura no son
-          de una búsqueda sino del mercado —la fila de nueves que alguien tecleó para pasar un
-          campo obligatorio, el 123456 de quien caminó por el teclado, el 0 que significa que la
-          publicación es en realidad un aviso— así que las mismas reglas sirven en todas. Defínelas
-          una vez acá y eliége la lista en cada plataforma de cada búsqueda. Se aplican antes que
-          el mínimo, el máximo y el precio objetivo: un precio basura no es una publicación barata
-          ni una cara, es una cuyo precio no se sabe.
+          Una lista de precios basura con nombre, reutilizable: la fila de nueves, el 123456, el 0
+          que significa aviso. Se aplican antes que el mínimo, el máximo y el objetivo: un precio
+          basura no es barato ni caro, es uno que no se sabe.
         </p>
         <PricePatternsPanel
           sets={config.pricePatternSets}
@@ -549,88 +516,33 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
         />
       </section>
 
+      {/* Incorporadas, no administrables: `PLATFORM_SPECS` refleja las clases
+          de config del backend, así que acá no hay Editar ni Eliminar. */}
       <section className="panel">
-        <h3 className="panel__title">Configuración general del scraper</h3>
+        <h3 className="panel__title">Plataformas incorporadas</h3>
         <p className="panel__text">
-          Las plataformas donde puede buscar el monitor —{' '}
-          {config.marketplaces.map((marketplace) => specOf(marketplace.kind).label).join(' y ')} —
-          vienen incluidas: no hay que agregarlas. Cada búsqueda elige en cuáles corre y con qué
-          filtros, en su propia configuración.
+          Vienen con el monitor: no se agregan ni se quitan. Cada búsqueda elige en cuáles corre
+          y con qué filtros.
         </p>
-        {platformError && (
-          <div className="form-error" role="alert">
-            {platformError}
-          </div>
-        )}
-
-        <div className="form-grid">
-          <Field
-            label="Buscar en las plataformas en paralelo"
-            wide
-            hint={
-              <>
-                <strong>Activado por defecto.</strong> Cada plataforma arranca su propio
-                navegador y su propio proceso, y avanzan al mismo tiempo, cada una con su
-                propio ciclo: que una se demore, la canceles o falle no retrasa a la otra.
-                {' '}
-                Desactivado, el monitor recorre una cola única y termina todas las búsquedas de
-                una plataforma antes de empezar con la siguiente — y una pasada de Facebook
-                sobre unos pocos productos se lleva casi una hora. El costo de tenerlo activado
-                es un navegador por plataforma, con la memoria y el tráfico que eso implica:
-                desactívalo si la máquina lo sufre. Ojo: aunque esté desactivado, la cola
-                alterna entre plataformas en vez de agotar una primero.
-              </>
-            }
-          >
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={config.parallelMarketplaces}
-                onChange={(event) => {
-                  const on = event.target.checked
-                  void run(
-                    () => config.saveParallelMarketplaces(on),
-                    on
-                      ? 'Las plataformas buscarán en paralelo, cada una con su navegador.'
-                      : 'Las plataformas volverán a buscar por turnos, en un solo navegador.',
-                  ).then(setPlatformError)
-                }}
-              />
-              <span>Cada plataforma con su propio navegador, al mismo tiempo</span>
-            </label>
-          </Field>
-        </div>
-
         <ul className="entity-list">
           {config.marketplaces.map((marketplace) => {
             const spec = specOf(marketplace.kind)
             return (
-              <li className="entity-row" key={marketplace.name}>
-                <div className="entity-row__line">
-                  <span className={`chip chip--source-${marketplace.kind}`}>{spec.short}</span>
-                  <span className="entity-row__name">{spec.label}</span>
-                  <span className="entity-row__fact">{spec.scope}</span>
-                </div>
+              <li className="entity-row entity-row--stack" key={marketplace.name}>
+                <span className="entity-row__name">{spec.label}</span>
+                <span className="entity-row__fact">{spec.scope}</span>
               </li>
             )
           })}
         </ul>
-
-        <p className="form-field__hint">
-          El idioma con el que se leen las páginas de Facebook se configura dentro de cada
-          búsqueda (por defecto <code>{DEFAULT_FACEBOOK_LANGUAGE}</code>), porque no tiene por
-          qué ser el mismo en todas. El usuario y la contraseña de Facebook no se editan desde
-          aquí: el servidor los entrega enmascarados y los conserva al guardar.
-        </p>
       </section>
 
       <section className="panel">
         <h3 className="panel__title">Sesiones del navegador</h3>
         <p className="panel__text">
           El monitor navega con su propio perfil de Chromium. Si un sitio no te deja iniciar
-          sesión ahí —Mercado Libre acepta el formulario y te devuelve a la portada sin sesión—,
-          trae la sesión desde tu navegador normal pegando sus cookies. Se guardan en el monitor y
-          se cargan en el navegador en cuanto termine lo que esté haciendo.
+          sesión ahí, trae la sesión desde tu navegador normal pegando sus cookies. Se cargan en
+          cuanto termine lo que esté haciendo.
         </p>
         <SessionPanel marketplaces={config.marketplaces} vncEnabled={vncEnabled} />
       </section>
@@ -657,8 +569,7 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
       <section className="panel">
         <h3 className="panel__title">Servicios de IA</h3>
         <p className="panel__text">
-          Quién evalúa las publicaciones encontradas y les pone nota de 1 a 5. Cada búsqueda elige
-          cuáles usar.
+          Quién evalúa las publicaciones y les pone nota de 1 a 5. Cada búsqueda elige cuáles usar.
         </p>
         <AiServicesPanel
           services={config.aiServices}
@@ -674,6 +585,9 @@ export function SettingsView({ config, vncEnabled = false }: SettingsViewProps) 
           }
         />
       </section>
+
+      </div>
+      </div>
 
       {/* La versión ya no se muestra aquí: está en Estado → "Versión en
           ejecución", junto a la del backend. Media respuesta ("Interfaz

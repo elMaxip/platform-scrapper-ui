@@ -8,13 +8,12 @@
 import { useState } from 'react'
 import type { ConfigState } from '../hooks/useConfig'
 import type { Monitor } from '../hooks/useMonitor'
-import { specOf } from '../lib/platforms'
 import { DEFAULT_INTERVAL, DEFAULT_MAX_INTERVAL, hasSchedule, scheduleSummary } from '../lib/schedule'
 import type { SearchDraft } from '../lib/searchConfig'
 import type { TrackerDraft } from '../lib/trackers'
 import { trackerGroupNames, trackerSummary } from '../lib/trackers'
 import { ConfirmDialog } from './ConfirmDialog'
-import { MonitorBar } from './MonitorBar'
+import { MonitorNotices } from './MonitorBar'
 import { SearchCard } from './SearchCard'
 import { SearchForm } from './SearchForm'
 import { TrackerForm } from './TrackerForm'
@@ -118,6 +117,10 @@ export function SearchesView({
     ? scheduleSummary(config.schedule)
     : `cada ${DEFAULT_INTERVAL} – ${DEFAULT_MAX_INTERVAL} (por defecto)`
 
+  const ownCount = config.items.filter((group) =>
+    hasSchedule(config.draftFor(group.name).schedule),
+  ).length
+
   if (config.status === 'error' && config.error) {
     return <ErrorState error={config.error} onRetry={() => void config.reload()} />
   }
@@ -129,13 +132,24 @@ export function SearchesView({
     return (
       <>
         <header className="page-head">
-          <h2 className="page-head__title">
-            {editing.name ? `Editar “${editing.name}”` : 'Nueva búsqueda'}
-          </h2>
-          <p className="page-head__sub">
-            Un producto, las plataformas donde buscarlo y qué preguntarle a cada una. Cuándo se
-            ejecuta lo decide la programación general, salvo que le pongas una propia al final.
-          </p>
+          <div className="page-head__text">
+            <nav className="crumbs" aria-label="Ruta de navegación">
+              <button type="button" className="crumbs__link link-btn" onClick={() => setEditing(null)}>
+                Búsquedas
+              </button>
+              <span className="crumbs__sep" aria-hidden="true">/</span>
+              <span className="crumbs__current">
+                {editing.name ? `Editar “${editing.name}”` : 'Nueva búsqueda'}
+              </span>
+            </nav>
+            <h2 className="page-head__title">
+              {editing.name ? `Editar “${editing.name}”` : 'Nueva búsqueda'}
+            </h2>
+            <p className="page-head__sub">
+              Un producto, en qué plataformas buscarlo y con qué filtros. Se guarda en el
+              config.toml y el monitor lo toma en segundos.
+            </p>
+          </div>
         </header>
         <SearchForm
           initial={config.draftFor(editing.name)}
@@ -165,14 +179,25 @@ export function SearchesView({
     return (
       <>
         <header className="page-head">
-          <h2 className="page-head__title">
-            {tracking.name ? `Editar “${tracking.name}”` : 'Nuevo seguimiento'}
-          </h2>
-          <p className="page-head__sub">
-            Una página de producto, en cualquier tienda — también en una que el monitor no
-            conoce. Se lee una vez al crearla y de ahí en adelante la revisa el mismo ciclo que
-            revisa todo lo demás.
-          </p>
+          <div className="page-head__text">
+            <nav className="crumbs" aria-label="Ruta de navegación">
+              <button type="button" className="crumbs__link link-btn" onClick={() => setTracking(null)}>
+                Búsquedas
+              </button>
+              <span className="crumbs__sep" aria-hidden="true">/</span>
+              <span className="crumbs__current">
+                {tracking.name ? `Editar “${tracking.name}”` : 'Nuevo seguimiento'}
+              </span>
+            </nav>
+            <h2 className="page-head__title">
+              {tracking.name ? `Editar “${tracking.name}”` : 'Nuevo seguimiento'}
+            </h2>
+            <p className="page-head__sub">
+              Una página de producto, en cualquier tienda — también en una que el monitor no
+              conoce. Se lee una vez al crearla y de ahí en adelante la revisa el mismo ciclo que
+              revisa todo lo demás.
+            </p>
+          </div>
         </header>
         <TrackerForm
           initial={existing}
@@ -196,7 +221,32 @@ export function SearchesView({
 
   return (
     <>
-      <MonitorBar monitor={monitor} config={config} />
+      <header className="page-head">
+        <div className="page-head__text">
+          <h2 className="page-head__title">Búsquedas</h2>
+          <p className="page-head__sub">
+            Qué se busca, dónde y con qué filtros. Cada búsqueda se guarda en el config.toml del
+            monitor y se aplica en segundos.
+          </p>
+        </div>
+        <div className="page-head__tools">
+          {/* A la izquierda de "Nueva búsqueda", y secundario: seguir una
+              página concreta es lo que se hace cuando una búsqueda no alcanza,
+              no lo primero que alguien viene a hacer. */}
+          <button type="button" className="btn" onClick={() => setTracking({ name: null })}>
+            Nuevo seguimiento
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={() => setEditing({ name: null })}
+          >
+            Nueva búsqueda
+          </button>
+        </div>
+      </header>
+
+      <MonitorNotices monitor={monitor} />
 
       {notice && (
         <div className="notice" role="status">
@@ -222,35 +272,15 @@ export function SearchesView({
       <section className="summary">
         <div className="platforms">
           <div className="platform-row">
-            <span className="platform-row__fact">Puede buscar en</span>
-            {config.marketplaces.map((marketplace) => (
-              <span className={`chip chip--source-${marketplace.kind}`} key={marketplace.name}>
-                {specOf(marketplace.kind).label}
-              </span>
-            ))}
-          </div>
-          <div className="platform-row">
             <span className="platform-row__fact">Programación</span>
             <span className="chip">{schedule}</span>
-            {config.items.some((group) => hasSchedule(config.draftFor(group.name).schedule)) && (
-              <span className="chip chip--muted">algunas búsquedas tienen la suya</span>
+            {ownCount > 0 && (
+              <span className="chip chip--muted">
+                {ownCount === 1 ? '1 búsqueda tiene la suya' : `${ownCount} búsquedas tienen la suya`}
+              </span>
             )}
+            <span className="platform-row__note">Se cambia en Ajustes.</span>
           </div>
-        </div>
-        <div className="summary__actions">
-          {/* A la izquierda de "Nueva búsqueda", y secundario: seguir una
-              página concreta es lo que se hace cuando una búsqueda no alcanza,
-              no lo primero que alguien viene a hacer. */}
-          <button type="button" className="btn" onClick={() => setTracking({ name: null })}>
-            Nuevo seguimiento
-          </button>
-          <button
-            type="button"
-            className="btn btn--primary"
-            onClick={() => setEditing({ name: null })}
-          >
-            Nueva búsqueda
-          </button>
         </div>
       </section>
 
@@ -285,10 +315,13 @@ export function SearchesView({
       )}
 
       {config.trackers.length > 0 && (
-        <>
+        <section className="panel">
           <h3 className="panel__title">Seguimientos</h3>
-          <p className="form-note">
-            Páginas de producto concretas, revisadas en el mismo ciclo que las búsquedas.
+          <p className="panel__text">
+            Páginas concretas que decidiste mirar, por dirección. No son búsquedas: no se programan
+            y su página se lee una sola vez; después viven en la revisión como cualquier
+            publicación guardada. Dos seguimientos con el mismo grupo se muestran juntos en
+            Resultados.
           </p>
           <ul className="entity-list">
             {config.trackers.map((tracker) => {
@@ -306,9 +339,10 @@ export function SearchesView({
                   <button
                     type="button"
                     className="btn btn--small"
+                    title={`${resultsCountFor(bucket)} publicaciones guardadas`}
                     onClick={() => onOpenResults(bucket)}
                   >
-                    Resultados ({resultsCountFor(bucket)})
+                    Ver
                   </button>
                   <button
                     type="button"
@@ -329,7 +363,7 @@ export function SearchesView({
               )
             })}
           </ul>
-        </>
+        </section>
       )}
 
       {pendingUntrack && (

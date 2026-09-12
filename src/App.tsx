@@ -18,6 +18,7 @@ import type { Listing } from './lib/normalize'
 import { foldText } from './lib/normalize'
 import { formatListingCount, formatRelative } from './lib/format'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { hint as monitorHint, stateLabel } from './lib/monitorLabel'
 import type { GroupFilter } from './components/GroupsView'
 import { GroupsView } from './components/GroupsView'
 import { GroupView } from './components/GroupView'
@@ -130,93 +131,130 @@ function App() {
   const onConfig = onSearches || onSettings || onStatus
   const searchable = route.view === 'groups' || route.view === 'group'
   const busy = status === 'loading' || status === 'refreshing'
+  // Lo que el monitor dice de sí mismo, en el riel: es la pregunta que se hace
+  // desde cualquier pantalla, y antes solo la contestaba Estado.
+  const live = stateLabel(monitor)
+
+  const tools = (
+    <div className="page-head__tools">
+      {searchable && (
+        <input
+          type="search"
+          className="input"
+          placeholder={route.view === 'groups' ? 'Buscar producto…' : 'Buscar en el grupo…'}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          aria-label="Buscar"
+        />
+      )}
+      <button
+        type="button"
+        className="btn"
+        onClick={() => void refresh()}
+        disabled={busy}
+        title={lastSync ? `Última sincronización ${formatRelative(lastSync)}` : undefined}
+      >
+        {status === 'refreshing' ? 'Actualizando…' : 'Actualizar'}
+      </button>
+    </div>
+  )
 
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="topbar__brand">
-          <a className="brand" href="#/" onClick={() => setQuery('')}>
-            <span className="brand__mark" aria-hidden="true" />
-            <span className="brand__text">
-              <strong>Marketplace</strong>
-              <span>Explorador de publicaciones</span>
-            </span>
-          </a>
-          <nav className="tabs" aria-label="Secciones">
-            <a className={`tab${onConfig ? '' : ' is-active'}`} href="#/">
-              Resultados
-            </a>
-            <a className={`tab${onSearches ? ' is-active' : ''}`} href="#/busquedas">
-              Búsquedas
-            </a>
-            <a className={`tab${onSettings ? ' is-active' : ''}`} href="#/ajustes">
-              Ajustes
-            </a>
-            <a className={`tab${onStatus ? ' is-active' : ''}`} href="#/estado">
-              Estado
-              {/* The one thing worth interrupting any screen for: a change the
-                  user saved that the scraper has not taken up yet. */}
-              {monitor.configSync === 'stale' && (
-                <span className="tab__dot" title="El scraper aún no cargó los últimos cambios" />
-              )}
-            </a>
-          </nav>
-        </div>
-
-        <div className="topbar__tools">
-          {searchable && (
-            <input
-              type="search"
-              className="input"
-              placeholder={route.view === 'groups' ? 'Buscar producto…' : 'Buscar en el grupo…'}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              aria-label="Buscar"
-            />
-          )}
-          {!onConfig && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => void refresh()}
-              disabled={busy}
-              title={lastSync ? `Última sincronización ${formatRelative(lastSync)}` : undefined}
-            >
-              {status === 'refreshing' ? 'Actualizando…' : 'Actualizar'}
-            </button>
-          )}
-        </div>
-      </header>
-
-      {!onConfig && status === 'ready' && (
-        <nav className="crumbs" aria-label="Ruta de navegación">
-          <a className="crumbs__link" href="#/" onClick={() => setQuery('')}>
-            Grupos
-          </a>
-          {group && (
-            <>
-              <span className="crumbs__sep" aria-hidden="true">/</span>
-              {route.view === 'listing' ? (
-                <a className="crumbs__link" href={`#/grupo/${encodeURIComponent(group.id)}`}>
-                  {group.name}
-                </a>
-              ) : (
-                <span className="crumbs__current">{group.name}</span>
-              )}
-            </>
-          )}
-          {listing && (
-            <>
-              <span className="crumbs__sep" aria-hidden="true">/</span>
-              <span className="crumbs__current">{listing.title}</span>
-            </>
-          )}
-          <span className="crumbs__count">
-            {route.view === 'groups'
-              ? `${groups.length} ${groups.length === 1 ? 'grupo' : 'grupos'} · ${formatListingCount(listings.length)}`
-              : ''}
+      <aside className="rail">
+        <a className="brand" href="#/" onClick={() => setQuery('')}>
+          <span className="brand__mark" aria-hidden="true" />
+          <span className="brand__text">
+            <strong>Marketplace</strong>
+            <span>Vigilante de precios</span>
           </span>
+        </a>
+        <nav className="nav" aria-label="Secciones">
+          <a className={`nav__item${onConfig ? '' : ' is-active'}`} href="#/">
+            <span className="nav__label">Resultados</span>
+          </a>
+          <a className={`nav__item${onSearches ? ' is-active' : ''}`} href="#/busquedas">
+            <span className="nav__label">Búsquedas</span>
+          </a>
+          <a className={`nav__item${onSettings ? ' is-active' : ''}`} href="#/ajustes">
+            <span className="nav__label">Ajustes</span>
+          </a>
+          <a className={`nav__item${onStatus ? ' is-active' : ''}`} href="#/estado">
+            <span className="nav__label">Estado</span>
+            {/* The one thing worth interrupting any screen for: a change the
+                user saved that the scraper has not taken up yet. */}
+            {monitor.configSync === 'stale' && (
+              <span className="nav__dot" title="El scraper aún no cargó los últimos cambios" />
+            )}
+          </a>
         </nav>
+        <div className="rail__spacer" />
+        <a className={`live live--${live.tone}`} href="#/estado" title="Ver el estado del scraper">
+          <span className="live__dot" aria-hidden="true" />
+          <span className="live__text">
+            <span className="live__title">{live.text}</span>
+            <span className="live__detail">{monitorHint(monitor)}</span>
+          </span>
+        </a>
+        {lastSync && (
+          <span className="rail__sync">{`Sincronizado ${formatRelative(lastSync)}`}</span>
+        )}
+      </aside>
+
+      <div className="content">
+      {!onConfig && route.view === 'groups' && (
+        <header className="page-head">
+          <div className="page-head__text">
+            <h2 className="page-head__title">Resultados</h2>
+            <p className="page-head__sub">
+              {status === 'ready'
+                ? `${groups.length} ${groups.length === 1 ? 'grupo' : 'grupos'}, ${formatListingCount(listings.length)}. La foto y la etiqueta de cada tarjeta son de la más barata.`
+                : 'Lo que el scraper encontró, agrupado por búsqueda.'}
+            </p>
+          </div>
+          {tools}
+        </header>
+      )}
+
+      {!onConfig && route.view !== 'groups' && status === 'ready' && (
+        <header className="page-head">
+          <div className="page-head__text">
+            <nav className="crumbs" aria-label="Ruta de navegación">
+              <a className="crumbs__link" href="#/" onClick={() => setQuery('')}>
+                Grupos
+              </a>
+              {group && (
+                <>
+                  <span className="crumbs__sep" aria-hidden="true">/</span>
+                  {route.view === 'listing' ? (
+                    <a className="crumbs__link" href={`#/grupo/${encodeURIComponent(group.id)}`}>
+                      {group.name}
+                    </a>
+                  ) : (
+                    <span className="crumbs__current">{group.name}</span>
+                  )}
+                </>
+              )}
+              {listing && (
+                <>
+                  <span className="crumbs__sep" aria-hidden="true">/</span>
+                  <span className="crumbs__current">{listing.title}</span>
+                </>
+              )}
+            </nav>
+            {group && route.view === 'group' && (
+              <>
+                <h2 className="page-head__title">{group.name}</h2>
+                <p className="page-head__sub">
+                  {group.rejectedCount > 0
+                    ? `${formatListingCount(group.count)} pasaron los filtros y ${group.rejectedCount} quedaron descartadas; los precios de abajo no las cuentan.`
+                    : `${formatListingCount(group.count)} que pasaron los filtros de la búsqueda.`}
+                </p>
+              </>
+            )}
+          </div>
+          {route.view === 'group' && tools}
+        </header>
       )}
 
       {/* The scraper announcing it has taken up a change, on whatever screen
@@ -334,6 +372,7 @@ function App() {
           />
         )}
       </main>
+      </div>
 
       {pending && (
         <ConfirmDialog

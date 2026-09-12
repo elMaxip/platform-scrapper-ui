@@ -176,10 +176,10 @@ function PlatformFields({
 
   return (
     <div className="platform-config">
-      <div className="form-grid">
+      <div className="form-grid form-grid--three">
         <Field
           label="Precio mínimo"
-          hint="Número entero sin puntos ni símbolos. Se envía como filtro de la búsqueda."
+          hint="En pesos. Vacío es sin mínimo."
         >
           <TextInput
             value={draft.min_price}
@@ -189,13 +189,7 @@ function PlatformFields({
         </Field>
         <Field
           label="Precio máximo"
-          hint={
-            <>
-              También acepta “monto MONEDA” (por ejemplo <code>500 USD</code>) y el monitor lo
-              convierte a la moneda de la ciudad. La conversión sale de las tasas del BCE, que no
-              publica ninguna para CLP, ARS, COP, PEN ni UYU: en Chile, el número a secas.
-            </>
-          }
+          hint="Vacío es sin máximo."
         >
           <TextInput
             value={draft.max_price}
@@ -205,15 +199,7 @@ function PlatformFields({
         </Field>
         <Field
           label="Precio objetivo"
-          wide
-          hint={
-            <>
-              Lo que esperas pagar <em>en esta plataforma</em>. No filtra nada ni se le envía al
-              marketplace: en los resultados, el grupo muestra cuánto se aleja de él la publicación
-              válida más barata de aquí. Va por plataforma porque el mismo producto no vale lo
-              mismo en cada una. Déjalo en blanco y no se muestra.
-            </>
-          }
+          hint="Lo que pagarías. En Resultados se compara el mercado contra esto."
         >
           <TextInput
             value={draft.target_price}
@@ -221,15 +207,14 @@ function PlatformFields({
             placeholder="350000"
           />
         </Field>
+      </div>
+      <div className="form-grid">
         <Field
           label="Listas de patrones guardadas"
-          wide
           hint={
             <>
-              Las que definiste en <strong>Ajustes → Patrones de precios guardados</strong>. Se
-              eligen por nombre y se pueden usar varias: el monitor las resuelve a sus patrones
-              antes de buscar. Editar una lista cambia todas las búsquedas que la usan — que es
-              para lo que están. {savedChoices.length === 0 && 'Todavía no hay ninguna guardada.'}
+              Precios que no son precios. Se definen en Ajustes y se eligen por nombre.
+              {savedChoices.length === 0 && ' Todavía no hay ninguna guardada.'}
             </>
           }
         >
@@ -247,15 +232,9 @@ function PlatformFields({
         </Field>
         <Field
           label="Patrones de precios excluidos"
-          wide
           hint={
             <>
-              Números que nadie escribió como precio: el <code>999999</code> de quien tenía que
-              poner algo para publicar, el <code>0</code> de un aviso, el <code>1</code> que
-              significa “escríbeme”. Se descartan <em>antes</em> del mínimo, el máximo y el
-              objetivo, porque un precio basura no es una publicación barata ni una cara — es una
-              cuyo precio no se sabe. Va por plataforma porque el ruido lo es. Se suman a los de
-              las listas de arriba; esto es para lo que solo le pasa a esta búsqueda.
+              Patrones sueltos, solo para esta plataforma de esta búsqueda.
               <PatternHelp />
             </>
           }
@@ -263,7 +242,7 @@ function PlatformFields({
           <TagInput
             values={draft.excluded_price_patterns}
             onChange={(values) => set('excluded_price_patterns', values)}
-            placeholder="9*, 0, gratis…"
+            placeholder="Escribe y Enter…"
           />
           <PatternReadback patterns={draft.excluded_price_patterns} />
           {duplicated.length > 0 && (
@@ -286,14 +265,7 @@ function PlatformFields({
           <div className="form-grid">
             <Field
               label="Ciudades"
-              wide
-              hint={
-                <>
-                  El id o nombre de ciudad sale de la URL de Marketplace:{' '}
-                  <code>facebook.com/marketplace/<b>106647439372422</b>/search?…</code>. El radio se
-                  envía tal cual y Facebook lo interpreta en km o millas según el país de la cuenta.
-                </>
-              }
+              hint="Ciudades de Facebook. Facebook busca por un id que sale de la URL; el nombre se traduce solo si ya se conoce."
             >
               <CityRowsEditor
                 rows={draft.cities}
@@ -303,20 +275,10 @@ function PlatformFields({
             </Field>
             <Field
               label="Regiones guardadas"
-              wide
               hint={
-                regionChoices.length === 0 ? (
-                  <>
-                    Todavía no hay ninguna. Una región es un conjunto de ciudades con nombre:
-                    la defines una vez en <strong>Ajustes → Regiones guardadas</strong> y después
-                    la eliges aquí, en vez de repetir el id de la ciudad en cada búsqueda.
-                  </>
-                ) : (
-                  <>
-                    Reemplazan a las ciudades de arriba: si eliges una región, el monitor busca en
-                    sus ciudades. Se definen en <strong>Ajustes → Regiones guardadas</strong>.
-                  </>
-                )
+                regionChoices.length === 0
+                  ? 'Un conjunto de ciudades con nombre, definido en Ajustes. Todavía no hay ninguna.'
+                  : 'Un conjunto de ciudades con nombre, definido en Ajustes. Reemplaza a las ciudades de arriba.'
               }
             >
               <ChipSelect
@@ -327,34 +289,33 @@ function PlatformFields({
             </Field>
             <Field
               label="Ubicación del vendedor"
-              wide
-              hint="Filtro posterior sobre el texto de ubicación de la publicación: se descarta si no contiene ninguno de estos textos."
+              hint="Solo publicaciones cuyo vendedor esté en alguna de estas. Vacío es cualquiera."
             >
               <TagInput
                 values={draft.seller_locations}
                 onChange={(values) => set('seller_locations', values)}
-                placeholder="viña del mar, quilpué…"
+                placeholder="Escribe y Enter…"
               />
             </Field>
           </div>
 
           <h4 className="platform-config__title">Filtros de Facebook</h4>
           <div className="form-grid">
-            <Field label="Estado del producto" wide>
+            <Field label="Estado del producto" hint="Vacío es cualquiera.">
               <ChipSelect
                 values={draft.condition}
                 onChange={(values) => set('condition', values)}
                 choices={FB_CONDITIONS}
               />
             </Field>
-            <Field label="Categoría">
+            <Field label="Categoría" hint="Un id de categoría de Facebook. Vacío es todas.">
               <Select
                 value={draft.category}
                 onChange={(value) => set('category', value)}
                 choices={CATEGORIES}
               />
             </Field>
-            <Field label="Orden de los resultados">
+            <Field label="Orden de los resultados" hint="Cómo pide Facebook la grilla.">
               <Select
                 value={draft.sort_by}
                 onChange={(value) => set('sort_by', value)}
@@ -363,7 +324,7 @@ function PlatformFields({
             </Field>
             <Field
               label="Publicadas hace"
-              hint="Con dos valores, el primero se usa en la primera búsqueda (barrido amplio) y el segundo en las siguientes."
+              hint="Vacío es sin límite. Con dos valores, el primero se usa en la primera búsqueda y el segundo en las siguientes."
             >
               <PhaseSelect
                 values={draft.date_listed}
@@ -387,17 +348,7 @@ function PlatformFields({
             </Field>
             <Field
               label="Idioma de Facebook"
-              wide
-              hint={
-                <>
-                  Facebook sirve Marketplace en el idioma de la cuenta, y el monitor lee la página
-                  por sus etiquetas: si no coinciden, la publicación se lee a medias (sin vendedor,
-                  sin estado) y la búsqueda no encuentra nada útil. Tiene que ser el idioma en que
-                  ves tú Facebook al buscar en esta ciudad. Es de esta búsqueda, no del sistema:
-                  otra búsqueda puede usar otro. Por defecto{' '}
-                  <code>{DEFAULT_FACEBOOK_LANGUAGE}</code>.
-                </>
-              }
+              hint="Con el que se leen las páginas. Cambia los textos que el scraper reconoce, como “Vendido”."
             >
               <TextInput
                 value={draft.language}
@@ -563,9 +514,6 @@ export function SearchForm({
   const [draft, setDraft] = useState<SearchDraft>(initial)
   const [localError, setLocalError] = useState<string | null>(null)
   const [openPlatform, setOpenPlatform] = useState<string | null>(null)
-  // Open when the search already has times, held here so unchecking the box
-  // and checking it again does not lose what was typed in between.
-  const [showTimes, setShowTimes] = useState(initial.schedule.start_at.length > 0)
 
   function set<K extends keyof SearchDraft>(key: K, value: SearchDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }))
@@ -578,12 +526,8 @@ export function SearchForm({
     }))
   }
 
-  /** Unchecking the times box drops them: an unread list is not a schedule. */
   function scheduled(): SearchDraft {
-    return {
-      ...draft,
-      schedule: { ...draft.schedule, start_at: showTimes ? draft.schedule.start_at : [] },
-    }
+    return draft
   }
 
   function submit() {
@@ -615,6 +559,11 @@ export function SearchForm({
 
       <fieldset className="form-group">
         <legend className="form-group__title">Información del producto</legend>
+        <p className="panel__text">
+          Qué se busca y qué se descarta. Las reglas de palabras miran título y descripción
+          juntos; las que dicen “en el título” o “en la descripción” miran una sola mitad, y en
+          las tiendas las de título se resuelven desde la grilla sin abrir la ficha.
+        </p>
         <div className="form-grid">
           <Field
             label="Nombre"
@@ -623,7 +572,7 @@ export function SearchForm({
             <TextInput
               value={draft.name}
               onChange={(value) => set('name', value)}
-              placeholder="playstation 5"
+              placeholder="ps5"
             />
           </Field>
           <Field
@@ -633,125 +582,82 @@ export function SearchForm({
             <TagInput
               values={draft.search_phrases}
               onChange={(values) => set('search_phrases', values)}
-              placeholder="playstation 5, ps5…"
+              placeholder="Escribe y Enter…"
             />
           </Field>
           <Field
             label="Palabras obligatorias"
-            hint={
-              <>
-                Se descarta la publicación si <strong>ni el título ni la descripción</strong>{' '}
-                contienen alguna de estas. Acepta expresiones con AND, OR y NOT.
-              </>
-            }
+            hint="Se descarta la publicación si ni el título ni la descripción contienen alguna. Acepta AND, OR y NOT."
           >
             <TagInput
               values={draft.keywords}
               onChange={(values) => set('keywords', values)}
-              placeholder="consola, sellada…"
+              placeholder="Escribe y Enter…"
             />
           </Field>
           <Field
             label="Palabras excluidas"
-            hint={
-              <>
-                Descarta la publicación si alguna aparece{' '}
-                <strong>en el título o en la descripción</strong>. Ojo con las palabras comunes:
-                “mando” también descarta una consola cuya descripción diga “incluye 2 mandos”. Las
-                descartadas no se borran —quedan en el grupo, marcadas y fuera de los precios— así
-                que puedes revisar si el filtro se pasó de amplio.
-              </>
-            }
+            hint="Descarta si alguna aparece en el título o en la descripción. Las descartadas no se borran: quedan en el grupo, marcadas y fuera de los precios."
           >
             <TagInput
               values={draft.antikeywords}
               onChange={(values) => set('antikeywords', values)}
-              placeholder="repuesto, no funciona…"
+              placeholder="Escribe y Enter…"
             />
           </Field>
           <Field
             label="Palabras obligatorias en el título"
-            hint={
-              <>
-                Igual que la de arriba, pero mirando <strong>solo el título</strong>. Sirve cuando
-                la palabra tiene que ser parte de lo que se vende y no una mención de paso: “PS5”
-                en el título es la consola, en la descripción puede ser un juego que dice “para
-                PS5”. En las tiendas además <strong>ahorra abrir la publicación</strong>: el
-                título viene en la grilla de resultados, así que una búsqueda cuyas reglas son
-                todas de título recorre el catálogo entero sin abrir una sola ficha.
-              </>
-            }
+            hint="Igual que la de arriba, pero solo el título: “PS5” en el título es la consola; en la descripción puede ser un juego “para PS5”."
           >
             <TagInput
               values={draft.keywords_title}
               onChange={(values) => set('keywords_title', values)}
-              placeholder="ps5, consola…"
+              placeholder="Escribe y Enter…"
             />
           </Field>
           <Field
             label="Palabras excluidas en el título"
-            hint={
-              <>
-                Descarta la publicación si alguna aparece <strong>en el título</strong>. Es la que
-                resuelve el caso de “no busco fundas”: toda publicación de una consola menciona
-                una funda en algún rincón de la descripción, y la palabra excluida general las
-                descartaría todas. También se resuelve desde la grilla, sin abrir nada.
-              </>
-            }
+            hint="Resuelve “no busco fundas”: toda consola menciona una funda en algún rincón de la descripción."
           >
             <TagInput
               values={draft.antikeywords_title}
               onChange={(values) => set('antikeywords_title', values)}
-              placeholder="funda, carcasa…"
+              placeholder="Escribe y Enter…"
             />
           </Field>
           <Field
             label="Palabras obligatorias en la descripción"
-            hint={
-              <>
-                Mirando <strong>solo la descripción</strong>. Para lo que no cabe en un título:
-                “tiene que decir sellado”, “tiene que mencionar la boleta”. Obliga a abrir la
-                publicación, porque la descripción no está en los resultados — y hasta que se
-                abre, la regla queda <em>sin responder</em> en vez de darse por cumplida o por
-                incumplida.
-              </>
-            }
+            hint="Solo la descripción. Obliga a abrir cada ficha, así que una tienda la lee más lento."
           >
             <TagInput
               values={draft.keywords_description}
               onChange={(values) => set('keywords_description', values)}
-              placeholder="sellado, con boleta…"
+              placeholder="Escribe y Enter…"
             />
           </Field>
           <Field
             label="Palabras excluidas en la descripción"
-            hint={
-              <>
-                Descarta la publicación si alguna aparece <strong>en la descripción</strong>.
-                También obliga a abrirla.
-              </>
-            }
+            hint="Solo la descripción."
           >
             <TagInput
               values={draft.antikeywords_description}
               onChange={(values) => set('antikeywords_description', values)}
-              placeholder="para repuesto, no enciende…"
+              placeholder="Escribe y Enter…"
             />
           </Field>
           <Field
             label="Vendedores excluidos"
-            wide
-            hint="Se descarta cualquier publicación cuyo vendedor contenga uno de estos nombres. Es un filtro de los resultados, igual que las palabras excluidas, y se aplica en todas las plataformas: no tiene relación con la IA."
+            hint="Nombres de vendedor tal como aparecen. Sirve para la tienda que republica lo mismo cada semana."
           >
             <TagInput
               values={draft.exclude_sellers}
               onChange={(values) => set('exclude_sellers', values)}
-              placeholder="nombre del vendedor…"
+              placeholder="Escribe y Enter…"
             />
           </Field>
           <Field
             label="Descripción para la IA"
-            hint="Qué estás buscando exactamente, en tus palabras. Solo se usa si la búsqueda tiene un servicio de IA."
+            hint="Lo que la IA usa para saber si la publicación es lo que buscas. Cuanto más concreta, mejor la nota."
             wide
           >
             <TextArea
@@ -765,13 +671,16 @@ export function SearchForm({
 
       <fieldset className="form-group">
         <legend className="form-group__title">Notificaciones e IA</legend>
+        <p className="panel__text">
+          A quién avisar y quién pone nota. Los usuarios y los servicios se crean en Ajustes; acá
+          solo se eligen.
+        </p>
         <div className="form-grid">
           <Field
             label="Notificar a"
-            wide
             hint={
               users.length ? (
-                'Puedes elegir varios. Se administran en Ajustes → Usuarios.'
+                'Una búsqueda puede avisar a varios. Sin nadie elegido, encuentra igual pero no avisa.'
               ) : (
                 <>
                   Todavía no hay a quién avisar.{' '}
@@ -790,10 +699,9 @@ export function SearchForm({
           </Field>
           <Field
             label="Servicios de IA"
-            wide
             hint={
               ais.length ? (
-                'La IA lee cada publicación y le pone nota de 1 a 5. Se administran en Ajustes → Servicios de IA.'
+                'Quién evalúa cada publicación de 1 a 5. Sin servicio, no hay nota y el puntaje mínimo no aplica.'
               ) : (
                 <>
                   Sin servicios de IA las publicaciones se guardan y notifican sin evaluar.{' '}
@@ -812,7 +720,7 @@ export function SearchForm({
           </Field>
           <Field
             label="Puntaje mínimo de la IA"
-            hint="Solo se notifica si la IA le pone al menos este puntaje. Sin servicios de IA no tiene efecto."
+            hint="Solo se notifica si la IA le pone al menos este puntaje."
           >
             <PhaseSelect
               values={draft.rating}
@@ -822,56 +730,45 @@ export function SearchForm({
           </Field>
         </div>
 
-        <details className="form-advanced">
-          <summary>Instrucciones para la IA</summary>
-          <p className="form-note">
-            El monitor arma el prompt solo: describe el producto, el precio y la publicación
-            encontrada, agrega el criterio de evaluación y termina pidiendo una nota de 1 a 5. Cada
-            campo de abajo interviene en una parte distinta de ese texto; en blanco, se usa el del
-            monitor.
-          </p>
-          <div className="form-grid">
-            <Field
-              label="Criterio de evaluación"
-              wide
-              hint="Reemplaza la frase que le dice a la IA qué mirar. Por defecto: evaluar qué tan bien calza con lo buscado, revisando descripción, precio de referencia, año, estado y credibilidad del vendedor."
-            >
-              <TextArea
-                value={draft.prompt}
-                onChange={(value) => set('prompt', value)}
-                placeholder="Prioriza consolas con lector de discos y control incluido."
-              />
-            </Field>
-            <Field
-              label="Instrucciones adicionales"
-              wide
-              hint="Se agrega después del criterio, sin reemplazar nada. Es el lugar para una advertencia o un detalle puntual."
-            >
-              <TextArea
-                value={draft.extra_prompt}
-                onChange={(value) => set('extra_prompt', value)}
-                placeholder="Desconfía de publicaciones sin fotos propias."
-              />
-            </Field>
-            <Field
-              label="Escala de puntuación"
-              wide
-              hint="Reemplaza la explicación de qué significa cada nota del 1 al 5. Si la cambias, mantén el formato final “Rating <1-5>: <resumen>”, que es lo que el monitor lee para saber la nota."
-            >
-              <TextArea
-                value={draft.rating_prompt}
-                onChange={(value) => set('rating_prompt', value)}
-              />
-            </Field>
-          </div>
-        </details>
+        <div className="form-grid">
+          <Field
+            label="Criterio de evaluación"
+            hint="Reemplaza la frase que le dice a la IA qué mirar. Vacío usa la de siempre: qué tan bien calza, precio, año, estado y credibilidad del vendedor."
+          >
+            <TextArea
+              value={draft.prompt}
+              onChange={(value) => set('prompt', value)}
+              placeholder="Prioriza consolas con lector de discos y control incluido."
+            />
+          </Field>
+          <Field
+            label="Instrucciones adicionales"
+            hint="Se agrega después del criterio, sin reemplazar nada."
+          >
+            <TextArea
+              value={draft.extra_prompt}
+              onChange={(value) => set('extra_prompt', value)}
+              placeholder="Desconfía de publicaciones sin fotos propias."
+            />
+          </Field>
+          <Field
+            label="Escala de puntuación"
+            hint="Reemplaza qué significa cada nota del 1 al 5. Mantén el formato final “Rating <1-5>: <resumen>”, que es lo que el monitor lee."
+          >
+            <TextArea
+              value={draft.rating_prompt}
+              onChange={(value) => set('rating_prompt', value)}
+            />
+          </Field>
+        </div>
       </fieldset>
 
       <fieldset className="form-group">
         <legend className="form-group__title">Plataformas</legend>
-        <p className="form-note">
-          Dónde buscar este producto. Están todas las que el monitor sabe buscar: elige en cuáles
-          corre esta búsqueda. Cada una solo pregunta lo que ella misma entiende.
+        <p className="panel__text">
+          Dónde corre esta búsqueda y qué le pide a cada una. Los marketplaces vienen encendidos;
+          las tiendas se encienden por búsqueda, porque quien vigila una consola usada no quiere
+          una página de cajas nuevas a precio de lista.
         </p>
 
         <div className="platform-list">
@@ -897,19 +794,21 @@ export function SearchForm({
                         })
                       }
                     />
-                    <span className="platform-item__name">{spec.label}</span>
+                    <span className="platform-item__text">
+                      <span className="platform-item__name">{spec.label}</span>
+                      <span className="platform-item__fact">
+                        {platform.enabled ? summary || spec.scope : 'No se busca aquí'}
+                      </span>
+                    </span>
                   </label>
-                  <span className="platform-item__fact">
-                    {platform.enabled ? summary || spec.scope : 'No se busca aquí'}
-                  </span>
                   <button
                     type="button"
-                    className="btn btn--small"
+                    className={`btn btn--small${open ? '' : ' btn--ghost'}`}
                     disabled={!platform.enabled}
                     aria-expanded={open}
                     onClick={() => setOpenPlatform(open ? null : marketplace.name)}
                   >
-                    {open ? 'Listo' : 'Configurar'}
+                    {open ? 'Cerrar' : 'Configurar'}
                   </button>
                 </div>
                 {open && platform.enabled && (
@@ -930,7 +829,7 @@ export function SearchForm({
 
       <fieldset className="form-group">
         <legend className="form-group__title">Programación de esta búsqueda</legend>
-        <p className="form-note">
+        <p className="panel__text">
           Normalmente no hace falta tocar nada: esta búsqueda corre con la programación general
           (<strong>{globalSchedule}</strong>), la misma que todas. Enciende algo aquí solo si
           quieres que esta corra a otro ritmo — entonces se usa <em>únicamente</em> lo de abajo y
@@ -938,21 +837,28 @@ export function SearchForm({
           ningún valor.
         </p>
 
+        {/* El veredicto antes de los campos, como el "En marcha ahora" de
+            Ajustes: es la misma pregunta con el mismo aspecto. */}
+        <div className="panel__row">
+          {hasSchedule(draft.schedule) ? (
+            <span className="badge badge--accent">
+              Esta búsqueda tiene programación propia: ignora la general.
+            </span>
+          ) : (
+            <span className="badge badge--muted">
+              Sin programación propia: usa la general ({globalSchedule}).
+            </span>
+          )}
+        </div>
+
         <SchedulePicker
           draft={draft.schedule}
           onChange={(schedule) => set('schedule', schedule)}
-          showTimes={showTimes}
-          onShowTimes={setShowTimes}
-          fixedHint="Busca este producto cada tanto tiempo, siempre el mismo."
-          randomHint="Antes de cada búsqueda se sortea un tiempo entre el mínimo y el máximo, así el ritmo no es siempre el mismo."
-          timesHint="Busca además a horas exactas del día. Se puede combinar con cualquiera de los dos intervalos, o usarse solo."
+          intervalHint="Cada cuánto vuelve a buscar. Minutos (m), horas (h) o días (d)."
+          maxIntervalHint="Si lo pones, el monitor espera un tiempo al azar entre los dos, para no parecer un robot."
+          timesHint="Hora del primer ciclo del día; varias, separadas por coma. Vacío es apenas arranca."
+          placeholders={['10m', '20m', '18:00, 22:30']}
         />
-
-        <p className="form-note">
-          {hasSchedule({ ...draft.schedule, start_at: showTimes ? draft.schedule.start_at : [] })
-            ? 'Esta búsqueda tiene programación propia: ignora la general.'
-            : `Sin programación propia: usa la general (${globalSchedule}).`}
-        </p>
       </fieldset>
 
       <div className="form-actions">
@@ -960,7 +866,7 @@ export function SearchForm({
           Cancelar
         </button>
         <button type="submit" className="btn btn--primary" disabled={saving}>
-          {saving ? 'Guardando…' : 'Guardar'}
+          {saving ? 'Guardando…' : 'Guardar búsqueda'}
         </button>
       </div>
     </form>

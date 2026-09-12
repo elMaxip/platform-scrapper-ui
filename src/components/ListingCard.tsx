@@ -79,25 +79,34 @@ export function ListingCard({ listing, groupId, cheapest, onOpen, onDelete }: Li
         </div>
 
         {hasTrend && (
-          <div className="card__trend">
-            <Sparkline points={listing.price_points} currency={listing.priceCurrency} />
+          /* Above the stretched link, so the chart gets the pointer and can
+             name the price under it; the click still opens the listing, as it
+             does anywhere else on the card. */
+          <div className="card__trend" onClick={onOpen}>
+            <Sparkline
+              points={listing.price_points}
+              currency={listing.priceCurrency}
+              until={listing.lastSeenMs}
+            />
           </div>
         )}
 
-        <dl className="card__facts">
-          {location && (
-            <div>
-              <dt>Ubicación</dt>
-              <dd>{location}</dd>
-            </div>
-          )}
-          {seller && (
-            <div>
-              <dt>Vendedor</dt>
-              <dd>{seller}</dd>
-            </div>
-          )}
-        </dl>
+        {(location || seller) && (
+          <dl className="card__facts">
+            {location && (
+              <div>
+                <dt>Ubicación</dt>
+                <dd>{location}</dd>
+              </div>
+            )}
+            {seller && (
+              <div>
+                <dt>Vendedor</dt>
+                <dd>{seller}</dd>
+              </div>
+            )}
+          </dl>
+        )}
 
         {listing.lastSeenMs > 0 && (
           <span className="card__timestamp">Visto {formatRelative(listing.lastSeenMs)}</span>

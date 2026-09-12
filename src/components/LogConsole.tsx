@@ -23,6 +23,13 @@
 // file without being told which it is looks exactly like a scraper that has
 // stopped, so the source is named, always, and never inferred from what the
 // pane happens to contain.
+//
+// The recent errors open from here too, in a modal. They used to be a panel on
+// the Status page, and five stack traces made that page a screen taller beside
+// a column that had already ended. They are the same records this console is
+// holding, filtered to ERROR and up, so the button belongs beside the level
+// filter — and "sin errores" is still an answer, which is why the button is
+// there even when the count is zero.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LogFileInfo } from '../api/scraper'
@@ -44,6 +51,7 @@ import {
   totalSize,
 } from '../lib/logFiles'
 import { LOG_LIMIT, levelTone } from '../lib/scraperState'
+import { Modal } from './Modal'
 
 /** Python's numeric levels, which is what the server sends to compare against. */
 const LEVELS = [
@@ -79,7 +87,13 @@ export function LogConsole({ logs }: { logs: Logs }) {
   // content beside it.
   const [answer, setAnswer] = useState<FileAnswer | null>(null)
   const [refresh, setRefresh] = useState(0)
+  const [showErrors, setShowErrors] = useState(false)
   const pane = useRef<HTMLDivElement | null>(null)
+
+  const errors = useMemo(
+    () => logs.records.filter((record) => record.levelno >= 40),
+    [logs.records],
+  )
 
   const shown = useMemo(
     () => logs.records.filter((record) => record.levelno >= minLevel),
@@ -251,6 +265,13 @@ export function LogConsole({ logs }: { logs: Logs }) {
           {!live && view?.truncated && ` (las últimas ${FILE_LINES})`}
         </span>
         <div className="console__actions">
+          <button
+            type="button"
+            className={`btn btn--small${errors.length ? ' btn--danger-ghost' : ''}`}
+            onClick={() => setShowErrors(true)}
+          >
+            Ver errores{errors.length > 0 && ` · ${errors.length}`}
+          </button>
           {!follow && (
             <button
               type="button"
@@ -295,6 +316,10 @@ export function LogConsole({ logs }: { logs: Logs }) {
         </div>
       </div>
 
+      {showErrors && (
+        <ErrorsModal errors={errors} total={logs.records.length} onClose={() => setShowErrors(false)} />
+      )}
+
       <div className="console" ref={pane} onScroll={onScroll} role="log" aria-live="off">
         {live ? (
           shown.length === 0 ? (
@@ -338,5 +363,58 @@ export function LogConsole({ logs }: { logs: Logs }) {
         )}
       </div>
     </section>
+  )
+}
+
+/**
+ * The errors in the live buffer, newest first, in a modal that scrolls.
+ *
+ * The number is what makes "sin errores" mean something: no errors among 300
+ * lines is a different statement from no errors among 3.
+ */
+function ErrorsModal({
+  errors,
+  total,
+  onClose,
+}: {
+  errors: Logs['records']
+  total: number
+  onClose: () => void
+}) {
+  const latest = errors[errors.length - 1]
+  const recent = errors.slice().reverse()
+  return (
+    <Modal
+      title="Errores recientes"
+      subtitle={
+        recent.length === 0
+          ? `Sin errores en el registro en vivo (${total} ${total === 1 ? 'línea' : 'líneas'}). Los de antes están en los archivos de registro.`
+          : `${recent.length === 1 ? 'Un error' : `${recent.length} errores`} en el registro en vivo (${total} líneas). El último a las ${latest.iso_time}. Los de antes están en los archivos de registro.`
+      }
+      size="wide"
+      onClose={onClose}
+      footer={
+        <button type="button" className="btn" onClick={onClose}>
+          Cerrar
+        </button>
+      }
+    >
+      {recent.length > 0 && (
+        <ul className="lanes">
+          {recent.map((record) => (
+            <li className="lane lane--log" key={record.id}>
+              <span className="lane__name">
+                {record.message}
+                {record.exc_text && <span className="console__trace">{record.exc_text}</span>}
+              </span>
+              <span className="lane__facts">
+                <span>{record.logger}</span>
+                <span className="lane__since">{record.iso_time}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
   )
 }

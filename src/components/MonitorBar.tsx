@@ -21,10 +21,12 @@
 //              that are ready go and the rest keep their timers. Overriding the
 //              schedule is "Buscar ahora", which is a different button.
 //   Pausar   — cut the running search off at the next checkpoint and start
-//              nothing new. Orange, not red: the browsers, tabs and sessions
-//              stay open, so resuming costs a search and not a sign-in.
-//   Detener  — the same interruption, and then every browser is closed. Red,
-//              because the open pages and the signed-in state go with it.
+//              nothing new. The browsers, tabs and sessions stay open, so
+//              resuming costs a search and not a sign-in. It is the primary
+//              button of the running state because it is the move made from it.
+//   Detener  — the same interruption, and then every browser is closed. A
+//              ghost button, not a red one: the design spends its one strong
+//              colour on the price, and the rail says which stop happened.
 //   Reanudar — release the pause and go back to the schedule, without
 //              searching right now.
 //
@@ -37,11 +39,12 @@
 // searched have any way of being signed in. That is a warning, never a
 // blocker — see `lib/sessions.ts` for why it is worth saying every time.
 //
-// The bar also carries the one fact that is easy to get wrong by assuming: a
-// change the user saved that the scraper has not read yet. It is shown here
-// because this is the component on the screen where saving happens, and it is
-// the monitor's answer -- a hash comparison it makes -- not a guess from the
-// fact that this app just wrote the file.
+// Two pieces, not one bar: `MonitorActions` are the buttons, which go in the
+// header of Estado, and `MonitorNotices` is what the monitor has to say — a
+// change the user saved that it has not read yet, a platform that refused it.
+// The notices are the monitor's answer (a hash comparison it makes), not a
+// guess from the fact that this app just wrote the file, and they are shown on
+// Búsquedas too because that is where saving happens.
 
 import { useState } from 'react'
 import type { SessionInfo } from '../api/config'
@@ -49,92 +52,11 @@ import { fetchSessions } from '../api/config'
 import type { ConfigState } from '../hooks/useConfig'
 import type { Monitor } from '../hooks/useMonitor'
 import { platformsInUse } from '../lib/configModel'
-import { formatRelative } from '../lib/format'
 import { NOVNC_URL } from '../lib/novnc'
 import { specOf } from '../lib/platforms'
 import type { MarketplaceInfo, PlatformKind } from '../lib/platforms'
 import { platformsWithoutSession, sessionWarning } from '../lib/sessions'
 import { ConfirmDialog } from './ConfirmDialog'
-
-const LABELS: Record<Monitor['state'], { text: string; tone: string }> = {
-  running: { text: 'Activo', tone: 'ok' },
-  paused: { text: 'En pausa', tone: 'warn' },
-  down: { text: 'Apagado', tone: 'bad' },
-  unknown: { text: 'Comprobando…', tone: 'idle' },
-}
-
-/**
- * The pill, which has to tell the two kinds of stop apart.
- *
- * Both are "paused" to the server — there is one switch — but they are not the
- * same thing to the user: one left the running search to finish, the other cut
- * it off and closed the browser. Showing "En pausa" after pressing "Detener"
- * would be the interface disagreeing with the button that produced the state.
- */
-function stateLabel(monitor: Monitor): { text: string; tone: string } {
-  if (monitor.state === 'down' || monitor.state === 'unknown') return LABELS[monitor.state]
-  if (monitor.runState === 'stopped') return { text: 'Detenido', tone: 'bad' }
-  if (monitor.runState === 'paused') return { text: 'En pausa', tone: 'warn' }
-  return LABELS.running
-}
-
-/** What the monitor is doing, in one line under the pill. */
-function hint(monitor: Monitor): string {
-  const { state, scraping } = monitor
-
-  if (state === 'down') {
-    return 'No hay nadie respondiendo en el puerto del monitor. Ejecútalo con ai-marketplace-monitor --webui.'
-  }
-  if (monitor.runState === 'stopped') {
-    return 'Detenido: se cortó la búsqueda en curso y se cerraron los navegadores. Vuelve con “Iniciar”. Se mantiene aunque reinicies el monitor.'
-  }
-  if (monitor.runState === 'paused') {
-    return 'En pausa: se cortó la búsqueda en curso y no se inicia ninguna nueva. Los navegadores siguen abiertos. Vuelve con “Reanudar”. Se mantiene aunque reinicies el monitor.'
-  }
-  if (scraping.cancelling) {
-    return scraping.cancel_mode === 'pause'
-      ? 'Pausando: cortando la búsqueda en curso sin cerrar los navegadores…'
-      : 'Deteniendo la búsqueda en curso y cerrando los navegadores…'
-  }
-  if (scraping.running) {
-    // With platforms running in parallel there is more than one job under way,
-    // and naming only the first would describe half of what is happening.
-    const lanes = scraping.lanes ?? []
-    if (lanes.length > 1) {
-      return `${lanes.length} procesos en paralelo: ${lanes.map(laneLabel).join(' · ')}.`
-    }
-    const { item, marketplace, started_at } = lanes[0] ??
-      scraping.current ?? {
-        item: '',
-        marketplace: '',
-        started_at: '',
-      }
-    // The refresher reports itself under this name rather than as a product.
-    if (marketplace === 'updates') {
-      return `Revisando publicaciones ya guardadas${since(started_at)}.`
-    }
-    return item
-      ? `Buscando “${item}”${since(started_at)}.`
-      : `Búsqueda en curso${since(started_at)}.`
-  }
-  if (scraping.run_requested) {
-    return 'Búsqueda pedida: el monitor la empieza en cuanto termine lo que está haciendo.'
-  }
-  return 'El monitor busca según el intervalo configurado en Ajustes.'
-}
-
-/** One running job in a few words, for the "several at once" line. */
-function laneLabel(lane: { item: string; marketplace: string }): string {
-  if (lane.marketplace === 'updates') return 'revisión de publicaciones'
-  const platform = specOf(lane.marketplace as PlatformKind)?.chip ?? lane.marketplace
-  return lane.item ? `${platform}: ${lane.item}` : platform
-}
-
-/** " (hace 2 minutos)", or nothing when the timestamp is unusable. */
-function since(iso: string): string {
-  const relative = formatRelative(Date.parse(iso))
-  return relative ? ` (empezó ${relative})` : ''
-}
 
 /** "3 minutos" — a cooldown is always in the future, so no sign is needed. */
 function remaining(seconds: number): string {
@@ -182,15 +104,19 @@ function BlockedNotice({ name, block }: { name: string; block: Monitor['scraping
   )
 }
 
-interface MonitorBarProps {
+interface MonitorActionsProps {
   monitor: Monitor
   /** The configuration, for working out which platforms a run would touch. */
   config: ConfigState
 }
 
-export function MonitorBar({ monitor, config }: MonitorBarProps) {
-  const { state, busy, runState, forcePaused, scraping } = monitor
-  const label = stateLabel(monitor)
+/**
+ * Los tres botones que mueven al scraper, sin la píldora: van en la cabecera
+ * de Estado, y "¿está corriendo?" ya lo contesta el riel desde cualquier
+ * pantalla, así que repetirlo al lado de los botones era decirlo dos veces.
+ */
+export function MonitorActions({ monitor, config }: MonitorActionsProps) {
+  const { state, busy, runState, scraping } = monitor
   const offline = state === 'down' || state === 'unknown'
   // Platforms about to be searched with no way of being signed in, once the
   // check has run. Held in state rather than polled, because it is asked at the
@@ -226,132 +152,73 @@ export function MonitorBar({ monitor, config }: MonitorBarProps) {
   }
 
   return (
-    <section className="monitor">
-      <div className="monitor__state">
-        <span className={`pill pill--${label.tone}`}>
-          <span className="pill__dot" aria-hidden="true" />
-          {label.text}
-          {scraping.running && runState === 'running' && (
-            <span className="pill__extra">
-              {(scraping.lanes ?? []).length > 1
-                ? `${(scraping.lanes ?? []).length} en paralelo`
-                : 'buscando'}
-            </span>
-          )}
-        </span>
-        <p className="monitor__hint">{hint(monitor)}</p>
-      </div>
-
+    <>
       {/* One state, one set of moves. Nothing here asks whether a search is
           running: that is a different question, and answering this one with it
-          is what put "Iniciar" next to "Reanudar". */}
-      <div className="monitor__actions">
-        {runState === 'stopped' && (
-          <button
-            type="button"
-            className="btn btn--primary"
-            disabled={busy || offline || checking}
-            onClick={() => void start()}
-            title="Activa el scraper: ejecuta las búsquedas que ya estén listas y respeta el intervalo de las demás"
-          >
-            {checking ? 'Comprobando…' : 'Iniciar'}
-          </button>
-        )}
+          is what put "Iniciar" next to "Reanudar". El primario es el movimiento
+          principal del estado en que se está (Iniciar, Reanudar, Pausar);
+          Detener es el fantasma, como en el diseño. */}
+      {runState === 'stopped' && (
+        <button
+          type="button"
+          className="btn btn--primary"
+          disabled={busy || offline || checking}
+          onClick={() => void start()}
+          title="Activa el scraper: ejecuta las búsquedas que ya estén listas y respeta el intervalo de las demás"
+        >
+          {checking ? 'Comprobando…' : 'Iniciar'}
+        </button>
+      )}
 
-        {/* Kept apart from "Iniciar" on purpose. Starting the scraper and
-            overriding every interval the user configured are two different
-            requests, and one button that did both meant there was no way to
-            ask for the first. Refused, not queued, while a pass is running. */}
-        {runState !== 'stopped' && !scraping.running && (
-          <button
-            type="button"
-            className="btn btn--ghost"
-            disabled={busy || offline || runState === 'paused'}
-            onClick={() => void monitor.searchNow()}
-            title="Busca todos los productos ahora mismo, sin esperar a sus intervalos"
-          >
-            Buscar ahora
-          </button>
-        )}
+      {/* Kept apart from "Iniciar" on purpose. Starting the scraper and
+          overriding every interval the user configured are two different
+          requests, and one button that did both meant there was no way to
+          ask for the first. Refused, not queued, while a pass is running. */}
+      {runState !== 'stopped' && !scraping.running && (
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || offline || runState === 'paused'}
+          onClick={() => void monitor.searchNow()}
+          title="Busca todos los productos ahora mismo, sin esperar a sus intervalos"
+        >
+          Buscar ahora
+        </button>
+      )}
 
-        {runState === 'paused' && (
+      {runState === 'paused' && (
+        <button
+          type="button"
+          className="btn btn--primary"
+          disabled={busy || offline}
+          onClick={() => void monitor.resume()}
+          title="Sigue donde estaba: vuelve a la programación normal"
+        >
+          Reanudar
+        </button>
+      )}
+
+      {runState === 'running' && (
+        <>
           <button
             type="button"
             className="btn btn--primary"
             disabled={busy || offline}
-            onClick={() => void monitor.resume()}
-            title="Sigue donde estaba: vuelve a la programación normal"
+            onClick={() => void monitor.pause()}
+            title="Corta la búsqueda en curso ahora mismo, sin cerrar los navegadores"
           >
-            Reanudar
+            Pausar
           </button>
-        )}
-
-        {runState === 'running' && (
-          <>
-            <button
-              type="button"
-              className="btn btn--warn"
-              disabled={busy || offline}
-              onClick={() => void monitor.pause()}
-              title="Corta la búsqueda en curso ahora mismo, sin cerrar los navegadores"
-            >
-              Pausar
-            </button>
-            <button
-              type="button"
-              className="btn btn--danger"
-              disabled={busy || offline}
-              onClick={() => void monitor.pauseNow()}
-              title="Corta la búsqueda en curso y cierra todos los navegadores"
-            >
-              Detener
-            </button>
-          </>
-        )}
-      </div>
-
-      {/* Orange only while there really is a difference. The scraper takes a
-          saved change up at its next checkpoint — mid-search, without cutting
-          the search off — so this is a few seconds, not "until the current
-          search ends". It turns green when the monitor confirms the change is
-          in its running state, never merely because this app saved a file. */}
-      {monitor.configSync === 'stale' && (
-        <p className="monitor__hint monitor__hint--pending">
-          El scraper todavía está usando la configuración anterior. La toma sola, en segundos,
-          sin cortar la búsqueda en curso. Te avisamos acá cuando ya la esté usando.{' '}
-          <a className="link" href="#/estado">
-            Ver el estado
-          </a>
-          .
-        </p>
-      )}
-
-      {monitor.configSync === 'current' && monitor.applied && (
-        <p className="monitor__hint monitor__hint--ok">
-          ✓ Configuración aplicada: el scraper ya está usando lo último que guardaste.
-        </p>
-      )}
-
-      {Object.entries(scraping.blocked ?? {}).map(([name, block]) => (
-        <BlockedNotice key={name} name={name} block={block} />
-      ))}
-
-      {/* Only while it has not landed: the flag is raised by the server and
-          lowered by the scraping loop, which may be mid-page when asked. */}
-      {scraping.cancelling && !forcePaused && (
-        <p className="monitor__hint monitor__hint--busy">
-          Esperando a que la búsqueda llegue a un punto seguro para cortarla.
-          {scraping.cancel_mode === 'pause' && ' Los navegadores quedan abiertos.'}
-        </p>
-      )}
-
-      {monitor.message && (
-        <div className="notice monitor__notice" role="status">
-          <span>{monitor.message}</span>
-          <button type="button" className="notice__close" onClick={monitor.clearMessage}>
-            Cerrar
+          <button
+            type="button"
+            className="btn btn--ghost"
+            disabled={busy || offline}
+            onClick={() => void monitor.pauseNow()}
+            title="Corta la búsqueda en curso y cierra todos los navegadores"
+          >
+            Detener
           </button>
-        </div>
+        </>
       )}
 
       {/* A warning, not a gate: "Iniciar de todas formas" is the primary
@@ -370,6 +237,61 @@ export function MonitorBar({ monitor, config }: MonitorBarProps) {
           onCancel={() => setUnsigned(null)}
         />
       )}
-    </section>
+    </>
+  )
+}
+
+/**
+ * Lo que el monitor tiene que decir y no cabe en un botón: un cambio guardado
+ * que todavía no usa, una plataforma que lo rechazó, un corte en camino.
+ * Renderiza nada cuando no hay nada, que es lo normal.
+ */
+export function MonitorNotices({ monitor }: { monitor: Monitor }) {
+  const { forcePaused, scraping } = monitor
+  const blocked = Object.entries(scraping.blocked ?? {})
+  const pending = monitor.configSync === 'stale'
+  const cancelling = scraping.cancelling && !forcePaused
+  if (!pending && blocked.length === 0 && !cancelling && !monitor.message) return null
+
+  return (
+    <div className="monitor-notices">
+      {/* Orange only while there really is a difference. The scraper takes a
+          saved change up at its next checkpoint — mid-search, without cutting
+          the search off — so this is a few seconds, not "until the current
+          search ends". It turns green when the monitor confirms the change is
+          in its running state, never merely because this app saved a file. */}
+      {pending && (
+        <p className="monitor__hint monitor__hint--pending">
+          El scraper todavía está usando la configuración anterior. La toma sola, en segundos,
+          sin cortar la búsqueda en curso. Te avisamos acá cuando ya la esté usando.{' '}
+          <a className="link" href="#/estado">
+            Ver el estado
+          </a>
+          .
+        </p>
+      )}
+
+      {blocked.map(([name, block]) => (
+        <BlockedNotice key={name} name={name} block={block} />
+      ))}
+
+      {/* Only while it has not landed: the flag is raised by the server and
+          lowered by the scraping loop, which may be mid-page when asked. */}
+      {cancelling && (
+        <p className="monitor__hint monitor__hint--busy">
+          Esperando a que la búsqueda llegue a un punto seguro para cortarla.
+          {scraping.cancel_mode === 'pause' && ' Los navegadores quedan abiertos.'}
+        </p>
+      )}
+
+      {monitor.message && (
+        <div className="notice monitor__notice" role="status">
+          <span>{monitor.message}</span>
+          <button type="button" className="notice__close" onClick={monitor.clearMessage}>
+            Cerrar
+          </button>
+        </div>
+      )}
+    </div>
   )
 }

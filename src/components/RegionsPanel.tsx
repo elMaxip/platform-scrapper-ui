@@ -20,6 +20,7 @@ import type { RegionDraft } from '../lib/regions'
 import { emptyRegion, regionSummary, validateRegion } from '../lib/regions'
 import { CURRENCIES } from '../lib/searchConfig'
 import { ConfirmDialog } from './ConfirmDialog'
+import { Modal } from './Modal'
 import { CityRowsEditor, Field, TextInput } from './form'
 
 interface RegionsPanelProps {
@@ -31,7 +32,11 @@ interface RegionsPanelProps {
   onDelete: (name: string) => Promise<string | null>
 }
 
-/** The editor, for a new region or an existing one. */
+/**
+ * The editor, for a new region or an existing one. It opens in a modal: the
+ * city rows grow with every city added, and inside the Settings column that
+ * growth pushed the panels below it off the screen.
+ */
 function RegionForm({
   initial,
   saving,
@@ -45,6 +50,7 @@ function RegionForm({
 }) {
   const [draft, setDraft] = useState<RegionDraft>(initial)
   const [error, setError] = useState<string | null>(null)
+  const isNew = initial.name === ''
 
   function submit() {
     const problem = validateRegion(draft)
@@ -53,67 +59,75 @@ function RegionForm({
   }
 
   return (
-    <form
-      className="form"
-      onSubmit={(event) => {
-        event.preventDefault()
-        submit()
-      }}
+    <Modal
+      title={isNew ? 'Nueva región' : `Editar región “${initial.name}”`}
+      subtitle="Un conjunto de ciudades de Facebook con un nombre tuyo. Las búsquedas la eligen por nombre."
+      busy={saving}
+      onClose={onCancel}
+      footer={
+        <>
+          <button type="button" className="btn" disabled={saving} onClick={onCancel}>
+            Cancelar
+          </button>
+          <button type="submit" form="region-form" className="btn btn--primary" disabled={saving}>
+            {saving ? 'Guardando…' : 'Guardar región'}
+          </button>
+        </>
+      }
     >
       {error && (
         <div className="form-error" role="alert">
           {error}
         </div>
       )}
-
-      <div className="form-grid">
-        <Field
-          label="Nombre"
-          hint="Con esto la eliges al crear una búsqueda. Por ejemplo “valparaiso” o “zona centro”."
-        >
-          <TextInput
-            value={draft.name}
-            onChange={(value) => setDraft({ ...draft, name: value })}
-            placeholder="zona centro"
-          />
-        </Field>
-        <Field label="Descripción" hint="Opcional, solo para que la reconozcas.">
-          <TextInput
-            value={draft.full_name}
-            onChange={(value) => setDraft({ ...draft, full_name: value })}
-            placeholder="Viña, Valparaíso y Quilpué"
-          />
-        </Field>
-        <Field
-          label="Ciudades"
-          wide
-          hint={
-            <>
-              El id sale de la URL de Marketplace:{' '}
-              <code>facebook.com/marketplace/<b>106647439372422</b>/search?…</code>. El radio se
-              envía tal cual y Facebook lo interpreta en km o millas según el país de la cuenta. Si
-              pones radio, etiqueta o moneda en una ciudad, tiene que estar en todas: el monitor
-              exige listas del mismo largo.
-            </>
-          }
-        >
-          <CityRowsEditor
-            rows={draft.cities}
-            onChange={(rows) => setDraft({ ...draft, cities: rows })}
-            currencies={CURRENCIES}
-          />
-        </Field>
-      </div>
-
-      <div className="form-actions form-actions--start">
-        <button type="submit" className="btn btn--primary" disabled={saving}>
-          {saving ? 'Guardando…' : 'Guardar región'}
-        </button>
-        <button type="button" className="btn" disabled={saving} onClick={onCancel}>
-          Cancelar
-        </button>
-      </div>
-    </form>
+      <form
+        id="region-form"
+        className="form form--flush"
+        onSubmit={(event) => {
+          event.preventDefault()
+          submit()
+        }}
+      >
+        <div className="form-grid">
+          <Field
+            label="Nombre"
+            hint="Con esto la eliges al crear una búsqueda. Por ejemplo “valparaiso” o “zona centro”."
+          >
+            <TextInput
+              value={draft.name}
+              onChange={(value) => setDraft({ ...draft, name: value })}
+              placeholder="zona centro"
+            />
+          </Field>
+          <Field label="Descripción" hint="Opcional, solo para que la reconozcas.">
+            <TextInput
+              value={draft.full_name}
+              onChange={(value) => setDraft({ ...draft, full_name: value })}
+              placeholder="Viña, Valparaíso y Quilpué"
+            />
+          </Field>
+          <Field
+            label="Ciudades"
+            wide
+            hint={
+              <>
+                El id sale de la URL de Marketplace:{' '}
+                <code>facebook.com/marketplace/<b>106647439372422</b>/search?…</code>. El radio se
+                envía tal cual y Facebook lo interpreta en km o millas según el país de la cuenta. Si
+                pones radio, etiqueta o moneda en una ciudad, tiene que estar en todas: el monitor
+                exige listas del mismo largo.
+              </>
+            }
+          >
+            <CityRowsEditor
+              rows={draft.cities}
+              onChange={(rows) => setDraft({ ...draft, cities: rows })}
+              currencies={CURRENCIES}
+            />
+          </Field>
+        </div>
+      </form>
+    </Modal>
   )
 }
 
@@ -138,7 +152,7 @@ export function RegionsPanel({ regions, saving, usageOf, onSave, onDelete }: Reg
         </div>
       )}
 
-      {regions.length === 0 && editing === null && (
+      {regions.length === 0 && (
         <p className="panel__text panel__text--dim">
           Todavía no guardaste ninguna región. No es obligatorio: una búsqueda puede llevar sus
           ciudades escritas directamente. Guardar una región sirve cuando vas a usar las mismas
@@ -189,7 +203,21 @@ export function RegionsPanel({ regions, saving, usageOf, onSave, onDelete }: Reg
         </ul>
       )}
 
-      {draft ? (
+      <div className="form-actions form-actions--start">
+        <button
+          type="button"
+          className="btn"
+          disabled={saving}
+          onClick={() => {
+            setError(null)
+            setEditing('')
+          }}
+        >
+          Nueva región
+        </button>
+      </div>
+
+      {draft && (
         <RegionForm
           key={editing}
           initial={draft}
@@ -202,20 +230,6 @@ export function RegionsPanel({ regions, saving, usageOf, onSave, onDelete }: Reg
             })
           }}
         />
-      ) : (
-        <div className="form-actions form-actions--start">
-          <button
-            type="button"
-            className="btn"
-            disabled={saving}
-            onClick={() => {
-              setError(null)
-              setEditing('')
-            }}
-          >
-            Agregar región
-          </button>
-        </div>
       )}
 
       {pendingRemove && (

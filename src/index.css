@@ -3,39 +3,70 @@
  * Modo oscuro, sin dependencias: tokens en :root, luego layout, tarjetas,
  * detalle y estados. Las imágenes viven siempre dentro de un marco de
  * proporción fija (.frame) para que fotos de cualquier tamaño no deformen la
- * cuadrícula. */
+ * cuadrícula.
+ *
+ * Los tokens son los del sistema de diseño (design/scrapper.pen): un fondo
+ * berenjena con calor en vez de un negro azulado, y un solo color fuerte — el
+ * ámbar — que se gasta en una cosa: el precio. Todo lo demás es tranquilo a
+ * propósito, para que la etiqueta de la más barata sea lo primero que se ve. */
 
 :root {
-  --bg: #0b0d12;
-  --bg-soft: #10131b;
-  --surface: #161a23;
-  --surface-2: #1c2130;
-  --surface-3: #232a3a;
-  --border: #242b3a;
-  --border-strong: #333d52;
+  --bg: #16121c;
+  --bg-soft: #1b1622;
+  --surface: #201a29;
+  --surface-2: #2a2335;
+  --surface-3: #332b40;
+  --border: #372f45;
+  --border-strong: #4a4060;
 
-  --text: #e8ecf4;
-  --text-muted: #98a2b8;
-  --text-dim: #6c7689;
+  --text: #f3eef6;
+  --text-muted: #b1a7bd;
+  /* #958BA4 y no más oscuro: es el gris de las etiquetas de 12–13 px, y por
+     debajo de esto no llega a 4,5:1 de contraste sobre las tarjetas. */
+  --text-dim: #958ba4;
+  --text-on-accent: #1b1408;
 
-  --accent: #4cc2ff;
-  --accent-soft: rgba(76, 194, 255, 0.14);
-  --price: #4ade80;
-  --price-soft: rgba(74, 222, 128, 0.12);
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.14);
+  /* Ámbar: la etiqueta de precio, la acción primaria y lo que está pasando
+     ahora. `--price` es el mismo color porque el precio *es* el acento. */
+  --accent: #f5b942;
+  --accent-soft: rgba(245, 185, 66, 0.16);
+  --accent-strong: #ffc85c;
+  --price: var(--accent);
+  --price-soft: var(--accent-soft);
+  /* Bajó es bueno para quien compra y subió es malo: un verde y un coral que
+     no compiten con el ámbar. `--danger` es el mismo coral, porque eliminar
+     y "subió de precio" son las dos cosas que no se quieren ver. */
+  --down: #7fd8a6;
+  --down-soft: rgba(127, 216, 166, 0.14);
+  --up: #ff8a7a;
+  --up-soft: rgba(255, 138, 122, 0.14);
+  --danger: var(--up);
+  --danger-soft: var(--up-soft);
   /* Reversible and non-destructive, as against `--danger`, which is neither.
      Already the colour of the "En pausa" pill, so the button and the state it
-     produces read as the same thing. */
-  --warn: #fbbf24;
-  --warn-soft: rgba(251, 191, 36, 0.16);
+     produces read as the same thing. Más apagado que el acento para que un
+     scraper en pausa no parezca una ganga. */
+  --warn: #d9a441;
+  --warn-soft: rgba(217, 164, 65, 0.16);
+  /* El azul de "esto es lo que viene". Deliberately not the accent, which this
+     app already spends on "esto está pasando ahora" and on the price — a
+     colour that means two things means neither. */
+  --next: #8fb4ff;
+  --next-soft: rgba(143, 180, 255, 0.14);
 
-  --radius: 14px;
-  --radius-sm: 9px;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --radius-chip: 4px;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   --shadow-lift: 0 16px 40px rgba(0, 0, 0, 0.55);
 
-  --sans: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  /* Barlow para la interfaz y Barlow Condensed para las cifras: una sola
+     familia con dos voces, y la condensada deja que un precio de seis dígitos
+     quepa grande en una tarjeta de 280 px. Los fallbacks son del sistema,
+     para que sin internet la app se vea igual de ordenada. */
+  --sans: 'Barlow', system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --condensed: 'Barlow Condensed', 'Arial Narrow', var(--sans);
+  --mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, 'Cascadia Mono', Menlo, Consolas, monospace;
 
   color-scheme: dark;
   font-family: var(--sans);
@@ -45,11 +76,13 @@
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  /* El azul de "esto es lo que viene". Deliberately not the accent green,
-     which this app already spends on "esto está pasando ahora" and on a price
-     that fell — a colour that means two things means neither. */
-  --next: #3b82f6;
-  --next-soft: rgba(59, 130, 246, 0.13);
+}
+
+/* Un número siempre en la condensada y siempre tabular, para que dos precios
+   uno bajo el otro alineen sus dígitos. */
+.num {
+  font-family: var(--condensed);
+  font-variant-numeric: tabular-nums;
 }
 
 *,
@@ -61,16 +94,13 @@
 body {
   margin: 0;
   min-height: 100svh;
-  background:
-    radial-gradient(1100px 520px at 12% -8%, rgba(76, 194, 255, 0.09), transparent 60%),
-    radial-gradient(900px 480px at 92% 0%, rgba(74, 222, 128, 0.06), transparent 55%),
-    var(--bg);
+  background: var(--bg);
 }
 
 h1, h2, h3 {
   margin: 0;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
 }
 
 a {
@@ -104,64 +134,178 @@ a {
 
 /* ---------------------------------------------------------------- layout */
 
+/* Un riel a la izquierda y el contenido a la derecha. El riel lleva la
+   navegación y, abajo, el estado del scraper en vivo: antes había que ir a
+   Estado para saber si estaba corriendo, y es la pregunta que se hace desde
+   cualquier pantalla. */
 .app {
-  width: min(1440px, 100%);
-  margin: 0 auto;
-  padding: 0 clamp(16px, 3vw, 32px) 64px;
+  display: flex;
+  min-height: 100svh;
+}
+
+/* Pegado al borde izquierdo y de un ancho fijo: el diseño está dibujado a
+   1440 px y ahí el riel mide 220, pero en una pantalla más ancha lo que crece
+   es el contenido, no el margen alrededor de la app — centrar los 1440 dejaba
+   el riel flotando a 240 px del borde y las tarjetas apretadas en el medio. */
+.rail {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+  width: 200px;
+  height: 100svh;
+  padding: 20px 12px;
+  border-right: 1px solid var(--border);
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  padding: 24px clamp(16px, 3vw, 32px) 64px;
 }
 
 .main {
   margin-top: 22px;
 }
 
-.topbar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 0;
-  background: linear-gradient(var(--bg) 72%, transparent);
-  backdrop-filter: blur(6px);
-}
-
 .brand {
   display: inline-flex;
   align-items: center;
   gap: 12px;
+  padding: 0 8px 16px;
 }
 
+/* El símbolo: una etiqueta de precio pegada en una foto, en miniatura. */
 .brand__mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 11px;
-  background: linear-gradient(140deg, var(--accent), #7c6bff 60%, var(--price));
-  box-shadow: 0 6px 18px rgba(76, 194, 255, 0.28);
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.brand__mark::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  width: 12px;
+  height: 8px;
+  border-radius: 1.5px;
+  background: var(--accent);
 }
 
 .brand__text {
   display: flex;
   flex-direction: column;
-  line-height: 1.15;
+  line-height: 1.2;
 }
 .brand__text strong {
-  font-size: 17px;
-  letter-spacing: -0.02em;
+  font-size: 16px;
+  font-weight: 500;
 }
 .brand__text span {
-  font-size: 12.5px;
-  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-dim);
 }
 
-.topbar__tools {
+.rail__spacer {
+  flex: 1;
+}
+
+/* Lo que informa el monitor (`run_state` y qué está haciendo), no deducido. */
+.live {
   display: flex;
-  gap: 10px;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.live__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+.live--ok .live__dot {
+  background: var(--down);
+}
+.live--warn .live__dot {
+  background: var(--warn);
+}
+.live--bad .live__dot {
+  background: var(--up);
+}
+.live__text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.live__title {
+  font-size: 13px;
+  font-weight: 500;
+}
+.live__detail {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.rail__sync {
+  padding: 4px 12px 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+
+/* La cabecera de una pantalla: título y una frase, y a la derecha lo que se
+   hace con ella (buscar, actualizar, crear). */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+.page-head__text {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+.page-head__title {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.page-head__sub {
+  margin: 4px 0 0;
+  font-size: 15px;
+  color: var(--text-muted);
+  max-width: 80ch;
+}
+.page-head__tools {
+  display: flex;
+  flex: none;
+  gap: 8px;
   align-items: center;
-  flex: 1 1 260px;
-  justify-content: flex-end;
+}
+.page-head__tools .input {
+  width: 280px;
 }
 
 .crumbs {
@@ -169,12 +313,22 @@ a {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  padding: 6px 0 0;
-  font-size: 13.5px;
+  margin-bottom: 8px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 .crumbs__link:hover {
   color: var(--text);
+}
+/* Una miga que es botón (volver al listado sin cambiar de ruta) se ve como
+   las demás, no como un enlace ámbar. */
+.crumbs .link-btn {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.crumbs .link-btn:hover {
+  color: var(--text);
+  text-decoration: none;
 }
 .crumbs__sep {
   color: var(--text-dim);
@@ -195,18 +349,14 @@ a {
 
 .input,
 .select {
-  height: 38px;
+  height: 36px;
   padding: 0 12px;
   color: var(--text);
-  background: var(--surface);
+  background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   font: inherit;
-  font-size: 14px;
-}
-.topbar__tools .input {
-  flex: 1 1 220px;
-  max-width: 340px;
+  font-size: 15px;
 }
 .input::placeholder {
   color: var(--text-dim);
@@ -216,17 +366,20 @@ a {
   border-color: var(--border-strong);
 }
 
+/* Cuatro botones: el primario es la única acción ámbar de una pantalla, el
+   secundario es lo normal, el de peligro es lo irreversible y el fantasma es
+   una acción secundaria en línea (Editar, un filtro apagado). */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 38px;
-  padding: 0 15px;
+  height: 36px;
+  padding: 0 16px;
   color: var(--text);
-  background: var(--surface);
+  background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   font: inherit;
   font-size: 14px;
   font-weight: 500;
@@ -234,7 +387,7 @@ a {
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .btn:hover:not(:disabled) {
-  background: var(--surface-2);
+  background: var(--surface-3);
   border-color: var(--border-strong);
 }
 .btn:disabled {
@@ -242,29 +395,29 @@ a {
   cursor: default;
 }
 .btn--primary {
-  color: #04121c;
+  color: var(--text-on-accent);
   background: var(--accent);
   border-color: transparent;
-  font-weight: 600;
 }
 .btn--primary:hover:not(:disabled) {
-  background: #6fd0ff;
+  background: var(--accent-strong);
   border-color: transparent;
 }
+/* Eliminar no compite en peso con la acción primaria: coral sobre coral suave,
+   y el borde coral recién al pasar por encima. */
 .btn--danger {
-  color: #1a0808;
-  background: var(--danger);
+  color: var(--danger);
+  background: var(--danger-soft);
   border-color: transparent;
-  font-weight: 600;
 }
 .btn--danger:hover:not(:disabled) {
-  background: #ff9090;
-  border-color: transparent;
+  background: var(--danger-soft);
+  border-color: var(--danger);
 }
 .btn--danger-ghost {
   color: var(--danger);
-  background: transparent;
-  border-color: var(--danger-soft);
+  background: var(--danger-soft);
+  border-color: transparent;
 }
 .btn--danger-ghost:hover:not(:disabled) {
   background: var(--danger-soft);
@@ -312,8 +465,8 @@ a {
   top: 10px;
   right: 10px;
   z-index: 3;
-  color: #e8ecf4;
-  background: rgba(9, 11, 16, 0.66);
+  color: var(--text);
+  background: rgba(22, 18, 28, 0.78);
   backdrop-filter: blur(4px);
   opacity: 0;
 }
@@ -430,28 +583,33 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  height: 36px;
+  padding: 0 16px;
   font: inherit;
-  font-size: 13px;
-  color: var(--text-dim);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 .filterbar__btn:hover {
   color: var(--text);
-  border-color: var(--border-strong);
+  background: var(--surface);
 }
 .filterbar__btn--on {
   color: var(--text);
-  background: var(--surface-3);
-  border-color: var(--accent);
+  background: var(--surface-2);
+  border-color: var(--border);
 }
 
 .filterbar__count {
   font-variant-numeric: tabular-nums;
-  opacity: 0.65;
+  color: var(--text-dim);
+}
+.filterbar__btn--on .filterbar__count {
+  color: var(--text-muted);
 }
 
 /* ------------------------------------------------------------------ cards */
@@ -460,6 +618,9 @@ a {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(258px, 1fr));
   gap: 20px;
+  /* Las tarjetas de una fila miden lo mismo (la grilla ya las estira); el
+     cuerpo crece y "Visto hace…" baja al pie, alineado en toda la fila. */
+  align-items: stretch;
 }
 
 .card {
@@ -492,38 +653,43 @@ a {
   position: relative;
 }
 
+/* La etiqueta pegada en la esquina de la foto: la cifra grande y condensada.
+   Ámbar solo para la más barata del grupo — es el único ámbar de la tarjeta. */
 .card__price-tag {
   position: absolute;
-  left: 10px;
-  bottom: 10px;
+  left: 12px;
+  bottom: 12px;
   z-index: 1;
-  padding: 5px 11px;
-  border-radius: 999px;
-  font-size: 15px;
-  font-weight: 650;
+  padding: 6px 12px;
+  border-radius: var(--radius-chip);
+  font-family: var(--condensed);
+  font-variant-numeric: tabular-nums;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.1;
   color: var(--text);
-  background: rgba(9, 11, 16, 0.74);
-  backdrop-filter: blur(6px);
+  background: rgba(22, 18, 28, 0.92);
   pointer-events: none;
 }
 .card__price-tag--best {
-  color: #06210f;
-  background: var(--price);
+  color: var(--text-on-accent);
+  background: var(--accent);
 }
 
 .card__body {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 12px;
-  padding: 14px 15px 16px;
+  padding: 16px;
 }
 
 .card__title {
-  font-size: 15.5px;
+  font-size: 16px;
+  font-weight: 500;
   line-height: 1.35;
 }
 .card--group .card__title {
-  font-size: 17px;
   text-transform: capitalize;
 }
 .card__title--clamp {
@@ -548,25 +714,40 @@ a {
   min-width: 0;
 }
 .stat__label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-dim);
 }
 .stat__value {
+  font-family: var(--condensed);
+  font-variant-numeric: tabular-nums;
   font-size: 17px;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 1.1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Ámbar solo para el número que se busca (el mínimo). */
 .stat--accent .stat__value {
   color: var(--price);
-  font-size: 21px;
 }
 .stat--muted .stat__value {
   color: var(--text-muted);
+}
+.stat--drop .stat__value {
+  color: var(--down);
+}
+/* En el resumen de un grupo los números son el contenido, no un detalle. */
+.summary .stat {
+  gap: 4px;
+}
+.summary .stat__label {
+  font-size: 13px;
+}
+.summary .stat__value {
+  font-size: 30px;
+  font-weight: 600;
 }
 
 .card__meta {
@@ -577,8 +758,8 @@ a {
 }
 
 .card__timestamp {
-  margin-left: auto;
-  font-size: 12px;
+  margin-top: auto;
+  font-size: 13px;
   color: var(--text-dim);
 }
 
@@ -595,7 +776,7 @@ a {
   min-width: 0;
 }
 .card__facts dt {
-  flex: none;
+  flex: 0 0 72px;
   color: var(--text-dim);
 }
 .card__facts dd {
@@ -606,31 +787,74 @@ a {
   white-space: nowrap;
 }
 
+/* Un chip es un dato (cuántas hay, de dónde vienen) y no lleva color; una
+   insignia es una noticia (bajó, subió, más barata) y sí. Esquinas de 4 px y
+   no píldoras: son etiquetas, no botones. */
 .chip,
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 12px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-chip);
+  font-size: 13px;
   font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   color: var(--text-muted);
   background: var(--surface-2);
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
 }
 .chip--muted,
 .badge--muted {
   color: var(--text-dim);
+  background: transparent;
+  border-color: var(--border);
 }
 .badge--accent {
-  color: var(--price);
-  background: var(--price-soft);
-  border-color: transparent;
-}
-.badge--good {
   color: var(--accent);
   background: var(--accent-soft);
-  border-color: transparent;
+}
+.badge--good {
+  color: var(--text-muted);
+  background: var(--surface-2);
+}
+/* La plataforma en la que el scraper está buscando ahora mismo: verde con un
+   punto, el mismo de la luz "Corriendo" del riel, para que se lea como "en
+   vivo" y no como precio. Es además el botón que detiene esa búsqueda ahí. */
+.chip--live {
+  gap: 6px;
+  color: var(--down);
+  background: var(--down-soft);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.chip--live:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--down) 26%, transparent);
+}
+.chip--live:disabled,
+.chip--stopping {
+  cursor: default;
+  opacity: 0.7;
+}
+.chip__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+/* Una insignia que además hace algo (el "Corriendo ahora" que detiene). */
+.badge--action {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.badge--action:hover:not(:disabled) {
+  filter: brightness(1.15);
 }
 
 /* Descartada por los filtros: se muestra solo si la pides, y entonces tiene que
@@ -673,8 +897,8 @@ a {
   gap: 18px;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 18px;
-  margin-bottom: 22px;
+  padding: 20px 24px;
+  margin-bottom: 20px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -682,7 +906,7 @@ a {
 .summary__stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 28px;
+  gap: 40px;
 }
 .summary__actions {
   display: flex;
@@ -726,8 +950,11 @@ a {
   align-items: baseline;
 }
 .detail__price-value {
-  font-size: 30px;
-  font-weight: 700;
+  font-family: var(--condensed);
+  font-variant-numeric: tabular-nums;
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1;
   color: var(--price);
 }
 .detail__price-raw {
@@ -752,18 +979,15 @@ a {
 }
 
 .panel {
-  padding: 16px 18px;
+  padding: 20px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 .panel__title {
-  font-size: 13px;
+  font-size: 19px;
   font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--text-dim);
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 
 .facts {
@@ -784,12 +1008,13 @@ a {
   grid-column: 1 / -1;
 }
 .fact__label {
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-dim);
 }
 .fact__value {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 15px;
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -884,7 +1109,7 @@ code {
   display: inline-block;
   padding: 2px 7px;
   margin: 4px 2px 0;
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 12.5px;
   color: var(--text);
   background: var(--surface-2);
@@ -970,6 +1195,116 @@ code {
   justify-content: flex-end;
 }
 
+/* ----------------------------------------------------------------- modal */
+
+/* La otra cosa que va sobre la capa oscura: un formulario entero, o una lista
+   larga. La superficie nunca pasa de la ventana — el tope de alto es lo que
+   la separa del borde — y lo que se desplaza es el cuerpo: cabecera y pie
+   quedan fijos, así que el botón de guardar está siempre a la vista aunque el
+   formulario siga más abajo. */
+.modal {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100%);
+  max-height: calc(100dvh - 48px);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lift);
+  overflow: hidden;
+  outline: none;
+}
+.modal--narrow {
+  width: min(560px, 100%);
+}
+.modal--wide {
+  width: min(800px, 100%);
+}
+.modal__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px 20px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.modal__titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.modal__title {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  margin: 0;
+}
+.modal__subtitle {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.modal__close {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.modal__close svg {
+  width: 18px;
+  height: 18px;
+}
+.modal__close:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.modal__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px;
+  /* Un formulario dentro del modal no lleva su propio pie: los botones van
+     abajo, fuera del desplazamiento. */
+}
+.modal__body > .form {
+  gap: 16px;
+}
+.modal__foot {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+@media (max-width: 620px) {
+  .overlay {
+    padding: 12px;
+  }
+  .modal {
+    max-height: calc(100dvh - 24px);
+  }
+  .modal__foot {
+    flex-wrap: wrap;
+  }
+  .modal__foot .btn {
+    flex: 1;
+  }
+}
+
 /* ------------------------------------------------------------ responsive */
 
 @media (max-width: 900px) {
@@ -987,16 +1322,65 @@ code {
   }
 }
 
+/* Sin espacio para un riel, la navegación se vuelve una barra arriba y el
+   estado en vivo una sola línea. */
+@media (max-width: 900px) {
+  .app {
+    flex-direction: column;
+  }
+  .rail {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    height: auto;
+    padding: 12px 16px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    padding: 0 8px 0 0;
+    margin-right: auto;
+  }
+  .brand__text span {
+    display: none;
+  }
+  .rail__spacer,
+  .rail__sync,
+  .live__detail {
+    display: none;
+  }
+  .live {
+    flex-basis: 100%;
+    padding: 8px 12px;
+  }
+  /* `.rail .nav` y no `.nav`: la regla base está más abajo y ganaría. */
+  .rail .nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .rail .nav__item {
+    width: auto;
+    height: 32px;
+    padding: 0 10px;
+  }
+}
+
 @media (max-width: 620px) {
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
     gap: 14px;
   }
-  .topbar {
-    padding: 12px 0;
+  .page-head__tools {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
   }
-  .topbar__tools {
-    flex-basis: 100%;
+  .page-head__tools .input {
+    flex: 1 1 200px;
+    width: auto;
   }
   .input {
     max-width: none;
@@ -1009,8 +1393,8 @@ code {
     flex-basis: 100%;
     margin-left: 0;
   }
-  .stat--accent .stat__value {
-    font-size: 19px;
+  .summary .stat__value {
+    font-size: 24px;
   }
   .timeline__when {
     min-width: 0;
@@ -1036,98 +1420,67 @@ code {
   }
 }
 
-/* ------------------------------------------------------------------- tabs */
+/* -------------------------------------------------------------------- nav */
 
-.topbar__brand {
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nav__item {
   display: flex;
   align-items: center;
-  gap: 22px;
-  flex-wrap: wrap;
-}
-
-.tabs {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-}
-
-.tab {
-  padding: 6px 14px;
-  border-radius: 8px;
-  font-size: 14px;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  font-size: 15px;
   font-weight: 500;
   color: var(--text-muted);
   transition: background 0.15s ease, color 0.15s ease;
 }
-.tab:hover {
+.nav__item:hover {
   color: var(--text);
+  background: var(--surface);
 }
-.tab.is-active {
+.nav__item.is-active {
   color: var(--text);
-  background: var(--surface-3);
+  background: var(--surface-2);
 }
-
-.page-head {
-  margin-bottom: 20px;
-}
-.page-head__title {
-  font-size: 22px;
-}
-.page-head__sub {
-  margin: 4px 0 0;
-  font-size: 14px;
-  color: var(--text-muted);
+.nav__label {
+  flex: 1;
 }
 
 /* ---------------------------------------------------------------- monitor */
 
-.monitor {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 18px;
-  margin-bottom: 20px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.monitor__state {
+/* Lo que el monitor tiene que decir y no cabe en un botón: un cambio guardado
+   que todavía no usa, una plataforma que lo rechazó, un corte en camino. Sin
+   caja propia — cada aviso ya es una caja — y solo existe cuando hay algo. */
+.monitor-notices {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  min-width: 0;
+  gap: 10px;
+  margin-bottom: 20px;
 }
 .monitor__hint {
   margin: 0;
   font-size: 13px;
   color: var(--text-dim);
-  max-width: 68ch;
-}
-.monitor__actions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
 }
 .monitor__notice {
-  flex-basis: 100%;
-  margin-top: 0;
+  margin: 0;
 }
 
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  font-size: 13.5px;
-  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: var(--radius-chip);
+  font-size: 13px;
+  font-weight: 500;
   border: 1px solid transparent;
 }
 .pill__dot {
@@ -1137,8 +1490,8 @@ code {
   background: currentColor;
 }
 .pill--ok {
-  color: var(--price);
-  background: var(--price-soft);
+  color: var(--down);
+  background: var(--down-soft);
 }
 .pill--warn {
   color: var(--warn);
@@ -1156,7 +1509,7 @@ code {
 /* ------------------------------------------------------------ search cards */
 
 .grid--wide {
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
 }
 
 .card--search .card__body {
@@ -1169,7 +1522,8 @@ code {
   justify-content: space-between;
 }
 .search-card__head .card__title {
-  text-transform: capitalize;
+  font-size: 18px;
+  font-weight: 600;
 }
 .search-card__tools {
   display: flex;
@@ -1177,26 +1531,43 @@ code {
   flex: none;
 }
 .search-card__footer {
+  margin-top: auto;
   padding-top: 4px;
-  border-top: 1px solid var(--border);
 }
 
 .card--search .card__facts dd {
   white-space: normal;
-  color: var(--text);
+  color: var(--text-muted);
 }
 .card--search .card__facts div {
-  gap: 10px;
-  justify-content: space-between;
+  gap: 12px;
 }
 .card--search .card__facts dt {
+  flex: 0 0 150px;
   color: var(--text-dim);
 }
 
 .btn--small {
   height: 30px;
-  padding: 0 11px;
+  padding: 0 10px;
   font-size: 13px;
+}
+/* Editar / Eliminar dentro de una tarjeta o una fila: acciones en línea, sin
+   caja, para que la tarjeta no parezca una barra de herramientas. */
+.card--search .search-card__tools .btn,
+.entity-row__tools .btn {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+.card--search .search-card__tools .btn:hover:not(:disabled),
+.entity-row__tools .btn:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.card--search .search-card__tools .btn--danger-ghost,
+.entity-row__tools .btn--danger-ghost {
+  color: var(--danger);
 }
 
 .link-btn {
@@ -1214,27 +1585,39 @@ code {
 
 /* ------------------------------------------------------------------ forms */
 
+/* Un formulario ocupa el ancho que le den. Antes tenía un tope de 1080 px y en
+   una pantalla ancha “Nueva búsqueda” dejaba un tercio de la página vacío a
+   la derecha: el diseño está dibujado con el formulario a todo el ancho del
+   contenido, y lo que crece con la pantalla son los campos, no el margen. */
 .form {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  max-width: 1080px;
 }
 
+/* Un grupo del formulario se ve igual que un panel de Ajustes: es la misma
+   cosa (un tema, con título y una frase) y la programación de una búsqueda
+   tiene que parecer el mismo componente que la programación general. */
 .form-group {
   margin: 0;
-  padding: 18px;
+  padding: 20px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+/* Un <legend> vive en el borde del fieldset; flotado ocupa la primera línea
+   del contenido, como el título de un panel. */
 .form-group__title {
-  padding: 0 6px;
-  font-size: 12px;
+  float: left;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 19px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-dim);
+  color: var(--text);
+}
+.form-group > * {
+  clear: both;
 }
 
 .form-grid {
@@ -1242,6 +1625,20 @@ code {
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 18px;
   margin-top: 8px;
+}
+/* Dentro de un panel del formulario los campos van de a dos a 1440 px, como
+   en el diseño, y de a tres cuando el formulario pasa de ~1,5 k: el mínimo de
+   480 px es lo que hace que una ayuda de dos frases no se parta en cuatro
+   líneas, y lo que evita cuatro columnas de 380 en una pantalla de 1920 —
+   nueve campos en cuatro columnas dejan una fila con uno solo. */
+.form-group .form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+}
+/* Tres campos cortos en una fila (una programación): caben de a tres. */
+.form-grid--three,
+.form-group .form-grid--three {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 16px;
 }
 
 .form-field {
@@ -1254,14 +1651,14 @@ code {
   grid-column: 1 / -1;
 }
 .form-field__label {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
-  color: var(--text);
+  color: var(--text-muted);
 }
 .form-field__hint {
   margin: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--text-dim);
 }
 .form-field__hint code {
@@ -1409,11 +1806,11 @@ code {
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
-  min-height: 38px;
+  min-height: 36px;
   padding: 5px 8px;
-  background: var(--surface);
+  background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
 }
 .tag-input:focus-within {
   border-color: var(--border-strong);
@@ -1421,12 +1818,14 @@ code {
 .tag {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 6px 3px 10px;
-  border-radius: 999px;
+  gap: 4px;
+  height: 22px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--radius-chip);
   font-size: 13px;
-  color: var(--text);
-  background: var(--surface-3);
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--surface-2);
 }
 .tag__remove {
   display: inline-flex;
@@ -1464,12 +1863,14 @@ code {
   gap: 7px;
 }
 .chip-select__option {
-  padding: 6px 12px;
-  border-radius: 999px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-chip);
   font: inherit;
   font-size: 13px;
-  color: var(--text-muted);
-  background: var(--surface-2);
+  font-weight: 500;
+  color: var(--text-dim);
+  background: transparent;
   border: 1px solid var(--border);
   cursor: pointer;
   transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
@@ -1479,10 +1880,9 @@ code {
   border-color: var(--border-strong);
 }
 .chip-select__option.is-active {
-  color: #04121c;
-  background: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
   border-color: transparent;
-  font-weight: 600;
 }
 
 .phase-select {
@@ -1494,11 +1894,14 @@ code {
   display: inline-flex;
   gap: 8px;
   align-items: center;
-  font-size: 13px;
-  color: var(--text-muted);
+  font-size: 15px;
+  color: var(--text);
   cursor: pointer;
 }
 .checkbox input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
   accent-color: var(--accent);
 }
 
@@ -1542,11 +1945,14 @@ code {
   display: inline-flex;
   gap: 8px;
   align-items: center;
-  font-size: 13px;
-  color: var(--text-muted);
+  font-size: 15px;
+  color: var(--text);
   cursor: pointer;
 }
 .radio input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
   accent-color: var(--accent);
 }
 
@@ -1611,9 +2017,6 @@ code {
 }
 
 @media (max-width: 620px) {
-  .topbar__brand {
-    gap: 12px;
-  }
   .city-row {
     grid-template-columns: 1fr 1fr;
   }
@@ -1628,33 +2031,19 @@ code {
 /* ------------------------------------------------------- origen y descuentos */
 
 :root {
-  --facebook: #6aa9ff;
-  --facebook-soft: rgba(106, 169, 255, 0.14);
-  --mercadolibre: #ffd84d;
-  --mercadolibre-soft: rgba(255, 216, 77, 0.14);
-  /* La dirección del cambio de precio se lee por color: bajar es bueno (verde,
-     el mismo que ya usan los precios) y subir es malo (rojo, el mismo del
-     resto de la interfaz). Antes ambos casos —solo existía "bajó"— usaban un
-     naranja que no decía nada. */
-  --drop: var(--price);
-  --drop-soft: var(--price-soft);
-  --rise: var(--danger);
-  --rise-soft: var(--danger-soft);
+  /* La dirección del cambio de precio se lee por color: bajar es bueno (verde)
+     y subir es malo (coral, el mismo de eliminar). Antes ambos casos —solo
+     existía "bajó"— usaban un naranja que no decía nada. */
+  --drop: var(--down);
+  --drop-soft: var(--down-soft);
+  --rise: var(--up);
+  --rise-soft: var(--up-soft);
 }
 
-.badge--source-facebook,
-.chip--source-facebook {
-  color: var(--facebook);
-  background: var(--facebook-soft);
-  border-color: transparent;
-}
-
-.badge--source-mercadolibre,
-.chip--source-mercadolibre {
-  color: var(--mercadolibre);
-  background: var(--mercadolibre-soft);
-  border-color: transparent;
-}
+/* De dónde viene una publicación es un dato, no una noticia: el chip de la
+   plataforma es neutro, como el de la cantidad. Los colores de marca (el azul
+   de Facebook, el amarillo de MercadoLibre) competían con el ámbar del precio,
+   que es lo único que tiene que llamar la atención en una tarjeta. */
 
 .badge--drop {
   color: var(--drop);
@@ -1683,11 +2072,19 @@ code {
 
 /* ------------------------------------------------------------- sparkline */
 
-/* Miniatura de la evolución del precio: una línea y su relleno, sin ejes ni
-   leyenda. El color sigue la dirección del último tramo, igual que los badges. */
+/* El "Gráfico de precio" del diseño: una línea en escalones —cada precio se
+   mantiene plano hasta que llega el siguiente— con el precio de antes abajo a
+   la izquierda y el de ahora a la derecha. Sin ejes, sin relleno, sin puntos:
+   el único punto es el del cursor. El color es el de la serie entera —verde si
+   terminó más barata que como empezó, coral si más cara, gris si igual—, no el
+   del último tramo: un precio que subió dos veces y bajó un poco sigue más caro
+   que al principio, y pintarlo de verde diría lo contrario. */
 .sparkline {
-  display: block;
-  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
   color: var(--text-dim);
 }
 .sparkline--down {
@@ -1697,21 +2094,96 @@ code {
   color: var(--rise);
 }
 
+.sparkline__box {
+  position: relative;
+  width: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+.sparkline__svg {
+  display: block;
+  overflow: visible;
+}
 .sparkline__line {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.5;
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
 }
-.sparkline__area {
-  fill: currentColor;
-  opacity: 0.12;
-  stroke: none;
+
+/* Lo que sigue al cursor: una guía vertical en el escalón, el punto sobre la
+   línea y la cajita con el precio. Van en HTML y no en el SVG para que el
+   punto sea redondo y el texto sea texto, midan lo que midan. */
+.sparkline__guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border-strong);
+  pointer-events: none;
 }
-.sparkline__end {
-  fill: currentColor;
+.sparkline__dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+  border: 2px solid var(--surface);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.sparkline__tip {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  white-space: nowrap;
+  pointer-events: none;
+  /* Arriba y a la derecha del punto. */
+  transform: translate(12px, calc(-100% - 8px));
+}
+.sparkline__tip--left {
+  transform: translate(calc(-100% - 12px), calc(-100% - 8px));
+}
+.sparkline__tip--below {
+  transform: translate(12px, 8px);
+}
+.sparkline__tip--left.sparkline__tip--below {
+  transform: translate(calc(-100% - 12px), 8px);
+}
+.sparkline__tip-price {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--text);
+}
+.sparkline__tip-when {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.sparkline__legend {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.sparkline__before {
+  color: var(--text-dim);
+}
+/* "Ahora" lleva el color de la serie; sin cambio es texto y no gris. */
+.sparkline__now {
+  color: currentColor;
+}
+.sparkline--flat .sparkline__now {
+  color: var(--text-muted);
 }
 
 .sparkline__none {
@@ -1721,13 +2193,14 @@ code {
 }
 
 .card__trend {
-  display: flex;
-  align-items: center;
-  min-height: 28px;
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  min-width: 0;
 }
 
 .detail__trend {
-  margin-bottom: 14px;
+  margin-top: 4px;
 }
 
 /* -------------------------------------------------------- precio objetivo */
@@ -1736,21 +2209,31 @@ code {
    cuando el mercado está por debajo, rojo cuando está por encima. */
 .target-line {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: baseline;
+  gap: 8px;
+  align-items: center;
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-muted);
 }
-.target-line__label {
-  color: var(--text-dim);
+/* La marca a la izquierda dice que esto es una medida contra algo (tu
+   objetivo), no otro dato suelto. */
+.target-line::before {
+  content: '';
+  flex: none;
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: currentColor;
 }
-.target-line--under strong {
+.target-line--under {
   color: var(--drop);
 }
-.target-line--over strong {
+.target-line--over {
   color: var(--rise);
+}
+.target-line strong {
+  font-weight: 500;
 }
 
 .panel--targets .panel__text {
@@ -1768,11 +2251,15 @@ code {
   flex-wrap: wrap;
   gap: 10px;
   align-items: center;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  padding: 8px 0 8px 11px;
+  border-left: 3px solid var(--border-strong);
   font-size: 13.5px;
+}
+.target-row--under {
+  border-left-color: var(--drop);
+}
+.target-row--over {
+  border-left-color: var(--rise);
 }
 
 .target-row__figures {
@@ -1825,7 +2312,7 @@ code {
 }
 
 .session__paste {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 12px;
 }
 
@@ -1839,7 +2326,7 @@ code {
 }
 
 .monitor__blocked {
-  margin: 8px 0 0;
+  margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--rise);
   border-radius: var(--radius-sm);
@@ -1858,7 +2345,7 @@ code {
 }
 
 .monitor__hint--busy {
-  margin-top: 6px;
+  margin: 0;
   color: var(--text-dim);
   font-style: italic;
 }
@@ -1888,7 +2375,11 @@ code {
 }
 
 .platform-row__fact {
-  color: var(--text);
+  flex: 0 0 120px;
+  color: var(--text-dim);
+}
+.platform-row__note {
+  color: var(--text-dim);
 }
 
 .platform-row .btn {
@@ -1897,56 +2388,80 @@ code {
 
 /* ------------------------------------------------------------------ ajustes */
 
+.settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 440px;
+  gap: 20px;
+  align-items: start;
+}
+.settings-grid__main,
+.settings-grid__side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.settings-grid .panel {
+  margin-top: 0;
+}
+@media (max-width: 1100px) {
+  .settings-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Each block of "Ajustes" is one subject: the schedule, the platforms, the
    people, the AI. They read as separate cards so nothing looks like a setting
    of the block above it. */
 .panel {
-  margin-top: 18px;
-  padding: 18px;
+  margin-top: 20px;
+  padding: 20px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 
 .panel--warn {
-  border-color: var(--drop);
-  background: linear-gradient(var(--drop-soft), transparent 60%), var(--surface);
+  border-color: var(--warn);
+  background: linear-gradient(var(--warn-soft), transparent 60%), var(--surface);
 }
 
 .panel__title {
   margin-bottom: 6px;
-  font-size: 16px;
+  font-size: 19px;
 }
 
 .panel__text {
   margin: 0 0 14px;
-  font-size: 13.5px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.45;
   color: var(--text-muted);
 }
 
 .entity-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
   margin: 0 0 14px;
   padding: 0;
   list-style: none;
 }
 
+/* Una fila por cosa guardada: el nombre, debajo un dato en chico y a la
+   derecha sus acciones, separadas por una línea y no cada una en su propia
+   caja. Una grilla y no un flex: el dato va siempre bajo el nombre, y las
+   acciones se centran sobre los dos sin que el ancho lo decida. */
 .entity-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
   align-items: center;
-  padding: 10px 12px;
-  font-size: 13.5px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  padding: 10px 0;
+  font-size: 15px;
+  border-bottom: 1px solid var(--border);
 }
 
 .entity-row--stack {
+  display: flex;
   flex-direction: column;
   align-items: stretch;
 }
@@ -1959,18 +2474,30 @@ code {
 }
 
 .entity-row__name {
-  font-weight: 600;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  grid-column: 1;
+  min-width: 0;
+  font-weight: 500;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .entity-row__fact {
+  grid-column: 1;
   min-width: 0;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
 .entity-row__tools {
   display: flex;
   gap: 8px;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
   margin-left: auto;
 }
 
@@ -2062,12 +2589,55 @@ code {
   align-items: center;
 }
 
+/* El interruptor del diseño: una píldora de 36×20 con la perilla, ámbar
+   cuando está encendida. Es la misma casilla de siempre por debajo, así que
+   el teclado y el lector de pantalla no se enteran del cambio. */
 .platform-item__switch {
-  gap: 10px;
+  flex: 1 1 200px;
+  gap: 12px;
+  align-items: flex-start;
+  min-width: 0;
 }
-
+.platform-item__switch input {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  margin: 2px 0 0;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.platform-item__switch input::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.platform-item__switch input:checked {
+  background: var(--accent);
+  border-color: transparent;
+}
+.platform-item__switch input:checked::after {
+  background: var(--text-on-accent);
+  transform: translateX(16px);
+}
+.platform-item__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 .platform-item__name {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text);
 }
 
@@ -2098,6 +2668,29 @@ code {
 
 /* ------------------------------------------------------- estado del scraper */
 
+.status-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  gap: 20px;
+  align-items: start;
+  margin-top: 20px;
+}
+.status-grid__main,
+.status-grid__side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.status-grid .panel {
+  margin-top: 0;
+}
+@media (max-width: 1100px) {
+  .status-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* A title with something to its right: a pill, or the saved/loaded switch. */
 .panel__head {
   display: flex;
@@ -2118,8 +2711,86 @@ code {
 /* Saved versus loaded, side by side and never in one column: the whole point
    is that they are two values to compare. */
 .facts--split {
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  margin-bottom: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px 20px;
+}
+/* Un ID o un tag: texto mono a secas, sin caja, como en el diseño. */
+.fact__value--mono {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 500;
+}
+/* Una sola cosa suelta dentro de un panel: la insignia del veredicto, el
+   botón que abre el navegador. */
+.panel__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 14px;
+}
+.panel__row:last-child {
+  margin-bottom: 0;
+}
+/* Una nota después de los datos, no antes: no lleva el margen de abajo. */
+.panel__text--after {
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+
+/* Una fila de datos grandes — el componente "Dato" del diseño: etiqueta chica
+   arriba, cifra en la condensada abajo, y las filas se reparten a lo ancho. */
+.datos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 40px;
+  padding-top: 4px;
+}
+.datos--after {
+  padding-top: 16px;
+}
+.dato {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.dato__label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+.dato__value {
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.05;
+  color: var(--text);
+}
+.dato--small .dato__label {
+  font-size: 12px;
+}
+.dato--small .dato__value {
+  font-size: 22px;
+}
+.dato__value--amber {
+  color: var(--accent);
+}
+.dato__value--down {
+  color: var(--down);
+}
+.dato__value--up,
+.dato__value--alert {
+  color: var(--up);
+}
+.dato__value--warn {
+  color: var(--warn);
+}
+.dato__value--dim {
+  color: var(--text-dim);
+}
+.dato__hint {
+  font-size: 12px;
+  color: var(--text-dim);
 }
 
 /* The pending-change line is a sentence about the whole bar, not a caption for
@@ -2128,36 +2799,17 @@ code {
   flex-basis: 100%;
   max-width: none;
   padding: 8px 12px;
-  border: 1px solid rgba(251, 191, 36, 0.45);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
   border-radius: var(--radius-sm);
-  background: rgba(251, 191, 36, 0.08);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
   color: var(--text-muted);
-}
-
-/* La entrada al navegador del scraper.
-   Tinted with the accent rather than with a warning colour: it is an offer, not
-   a problem — and it is exactly the panel somebody is looking for when a search
-   is stuck behind a CAPTCHA, which is a bad moment to have to hunt for it. */
-.panel--browser {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  background: linear-gradient(
-      color-mix(in srgb, var(--accent) 9%, transparent),
-      transparent 60%
-    ),
-    var(--surface);
-}
-/* An anchor styled as a button needs the two things a <button> gets for free. */
-.panel--browser .btn {
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
 }
 
 /* `.panel--warn` borrows the price-drop colour, which is green: right for "the
    price fell", wrong for "something needs your attention". */
 .panel--alert {
-  border-color: rgba(251, 191, 36, 0.5);
-  background: linear-gradient(rgba(251, 191, 36, 0.08), transparent 60%), var(--surface);
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+  background: linear-gradient(color-mix(in srgb, var(--warn) 8%, transparent), transparent 60%), var(--surface);
 }
 
 .sync {
@@ -2177,7 +2829,7 @@ code {
   border-left-color: var(--price);
 }
 .sync--stale {
-  border-left-color: #fbbf24;
+  border-left-color: var(--warn);
 }
 .sync--unknown {
   border-left-color: var(--border-strong);
@@ -2187,101 +2839,111 @@ code {
   border-left-color: var(--price);
 }
 
-/* The pending-change marker on the "Estado" tab. */
-.tab__dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-left: 6px;
-  vertical-align: 1px;
+/* The pending-change marker on the "Estado" nav item: the one thing worth
+   interrupting any screen for, so it is ámbar and not the muted warn. */
+.nav__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: #fbbf24;
+  background: var(--accent);
 }
 
 /* -------------------------------------------- búsquedas que el scraper corre */
 
-.runlist {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 12px;
+/* Una fila por búsqueda: el nombre a la izquierda, un chip por plataforma y,
+   a la derecha, cuándo le toca. La fila entera es el botón de "ejecutar
+   ahora" y el clic derecho la pone como siguiente, así que no hay botones. */
+.runlines {
+  display: flex;
+  flex-direction: column;
 }
-
-.runcard {
-  padding: 12px 14px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.runcard__head {
+.runline {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 10px;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius-chip);
+  outline: none;
 }
-.runcard__title {
+.runline--runnable {
+  cursor: pointer;
+}
+.runline--runnable:hover,
+.runline:focus-visible {
+  background: var(--surface-2);
+  box-shadow: 0 0 0 6px var(--surface-2);
+}
+.runline:focus-visible {
+  box-shadow: 0 0 0 6px var(--surface-2), 0 0 0 8px var(--accent);
+}
+/* La elegida como siguiente: un hecho, no un hover, así que va en la fila. */
+.runline--next {
+  box-shadow: inset 3px 0 0 var(--next);
+  padding-left: 10px;
+}
+.runline__name {
+  flex: 0 0 200px;
+  min-width: 0;
   font-size: 15px;
+  font-weight: 500;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
-.runcard__state {
-  font-size: 12px;
+.runline__platforms {
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.runline__empty {
+  font-size: 13px;
   color: var(--text-dim);
 }
 
-.runcard__rows {
+/* Los procesos en paralelo y los errores: una línea con el nombre y otra
+   chica con el dónde y el desde cuándo. */
+.lanes {
   display: flex;
   flex-direction: column;
-  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-
-.runcard__empty {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-dim);
-}
-
-.runrow {
-  padding: 10px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-/* A row doing something right now is the one worth finding at a glance. */
-.runrow--live {
-  border-color: var(--price);
-  background: linear-gradient(var(--price-soft), transparent 70%), var(--surface);
-}
-
-.runrow__head {
+.lane {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 8px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
 }
-
-.runrow__facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px 16px;
-  margin: 0;
-}
-.runrow__facts div {
-  min-width: 0;
-}
-.runrow__facts dt {
-  font-size: 11.5px;
-  color: var(--text-dim);
-}
-.runrow__facts dd {
-  margin: 2px 0 0;
-  font-size: 13px;
+.lane__name {
+  font-size: 15px;
+  font-weight: 500;
   color: var(--text);
   overflow-wrap: anywhere;
+}
+.lane__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.lane__since {
+  color: var(--text-dim);
+}
+/* Una línea de log no es un nombre: va en texto corriente y en mono chico. */
+.lane--log .lane__name {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--text-muted);
 }
 
 /* ------------------------------------------------------------ consola de logs */
@@ -2311,11 +2973,11 @@ code {
 .console {
   max-height: 420px;
   overflow: auto;
-  padding: 10px 12px;
-  background: var(--bg-soft);
+  padding: 12px 16px;
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  font-family: ui-monospace, SFMono-Regular, 'Cascadia Mono', Menlo, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 12.5px;
   line-height: 1.55;
 }
@@ -2354,10 +3016,10 @@ code {
   color: var(--text-dim);
 }
 .console__line--info .console__level {
-  color: var(--accent);
+  color: var(--text-muted);
 }
 .console__line--warn .console__level {
-  color: #fbbf24;
+  color: var(--warn);
 }
 .console__line--warn .console__message {
   color: var(--text);
@@ -2444,7 +3106,7 @@ code {
   color: var(--price);
 }
 .code__number {
-  color: #fbbf24;
+  color: var(--warn);
 }
 .code__literal {
   color: #c084fc;
@@ -2459,63 +3121,17 @@ code {
 
 /* ---------------------------------------------- controles de la ejecución */
 
-/* La búsqueda elegida como siguiente.
- *
- * A standing fact about what the scraper will do next, so the border is on the
- * element itself and not on :hover — the whole point is that it is visible
- * without the pointer being anywhere near it, from across the list. Blue rather
- * than the accent green, which already means "esto está pasando ahora": this
- * one has not happened yet. */
-.runcard--next {
-  border-color: var(--next);
-  box-shadow: inset 0 0 0 1px var(--next);
-  background: linear-gradient(var(--next-soft), transparent 60%), var(--surface-2);
-}
+/* "Esto es lo que viene": azul y no el acento, que ya significa "esto está
+   pasando ahora" y el precio. */
 .badge--next {
   color: var(--next);
   background: var(--next-soft);
   border-color: transparent;
 }
 .badge--warn {
-  color: #b45309;
-  background: rgba(251, 191, 36, 0.14);
+  color: var(--warn);
+  background: var(--warn-soft);
   border-color: transparent;
-}
-
-/* The buttons that end a search sit under what they act on, with the sentence
-   that says what will happen next to them — the difference between "detener
-   esta plataforma" and "detener el scraper" is the whole thing a user needs to
-   be sure of before pressing either. */
-.runcard__actions,
-.runrow__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  align-items: center;
-  margin-top: 10px;
-}
-.runrow__actions {
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-.runcard__hint,
-.runrow__hint {
-  flex: 1 1 220px;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
-/* The counterpart of --pending: the monitor has confirmed the change is in its
-   running state. Never shown because this app saved a file. */
-.monitor__hint--ok {
-  flex-basis: 100%;
-  max-width: none;
-  padding: 8px 12px;
-  border: 1px solid var(--accent-soft);
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--text-muted);
 }
 
 /* A secondary action that must not read as the primary one: "Buscar ahora"
@@ -2570,20 +3186,60 @@ code {
   color: var(--text-muted);
 }
 .findings__source--baja {
-  color: var(--warn, #fbbf24);
-  border-color: color-mix(in srgb, var(--warn, #fbbf24) 40%, transparent);
+  color: var(--warn, var(--warn));
+  border-color: color-mix(in srgb, var(--warn, var(--warn)) 40%, transparent);
 }
 
 /* ------------------------------------------------------- recursos del equipo */
 
-/* Un porcentaje que dejó de ser normal se dice con color además de con el
-   número: un disco al 92% y uno al 40% se leen igual en gris, y el primero es la
-   razón por la que un día el scraper no va a poder guardar nada. */
-.fact__value--warn {
+/* Una lectura por fila: el nombre a la izquierda, la cifra a la derecha en la
+   condensada, la barra debajo y, en chico, el detalle. Un porcentaje que dejó
+   de ser normal se dice con color además de con el número: un disco al 92% y
+   uno al 40% se leen igual en gris, y el primero es la razón por la que un día
+   el scraper no va a poder guardar nada. */
+.meters {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.meters--after {
+  padding-top: 16px;
+}
+.meter-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.meter-row__head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.meter-row__label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.meter-row__value {
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.1;
+  color: var(--text);
+  text-align: right;
+}
+.meter-row__value--dim {
+  color: var(--text-dim);
+}
+.meter-row__value--warn {
   color: var(--warn);
 }
-.fact__value--alert {
+.meter-row__value--alert {
   color: var(--danger);
+}
+.meter-row__hint {
+  font-size: 12px;
+  color: var(--text-dim);
 }
 
 /* La barra es redundante a propósito. El número ya está arriba; esto es para
@@ -2591,9 +3247,8 @@ code {
 .meter {
   display: block;
   width: 100%;
-  height: 4px;
-  margin-top: 6px;
-  border-radius: 999px;
+  height: 6px;
+  border-radius: 3px;
   background: var(--surface-2);
   overflow: hidden;
 }
@@ -2601,7 +3256,7 @@ code {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--text-dim);
+  background: var(--text-muted);
   transition: width 0.4s ease;
 }
 .meter--warn .meter__fill {
@@ -2611,23 +3266,54 @@ code {
   background: var(--danger);
 }
 
-/* Un encabezado dentro de un panel: separa las temperaturas y los discos de las
-   seis lecturas de arriba sin abrir un panel nuevo para cada uno — son el mismo
-   tema (qué le pasa al equipo) mirado con más detalle. */
-.panel__subtitle {
-  margin: 20px 0 10px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+/* Las seis lecturas de a tres en la franja ancha de recursos, y de a una en
+   una pantalla angosta, que es cuando vuelven a ser una columna. */
+.meters--grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 24px;
+}
+@media (max-width: 900px) {
+  .meters--grid {
+    grid-template-columns: 1fr;
+  }
 }
 
-/* "Estos números son de otra máquina que la que crees".
-   Clase propia y no `.notice--warn`, que toma prestado el verde de las bajadas
-   de precio: esto es una advertencia, y en verde se lee como una confirmación
-   — que es exactamente al revés de lo que dice. */
-.notice--machine {
-  border-color: var(--warn);
-  color: var(--warn);
+/* Debajo de las lecturas, separados por una línea: temperaturas, desgaste de
+   los discos y el nombre del equipo, uno por columna, alineados con las
+   lecturas de arriba. Cada celda lleva su título porque lo que hay debajo
+   puede ser tres cifras o una sola frase que dice por qué no hay ninguna. */
+.resource-details {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
+@media (max-width: 900px) {
+  .resource-details {
+    grid-template-columns: 1fr;
+  }
+}
+.resource-details__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.resource-details__title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.resource-details__text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.datos--tight {
+  gap: 10px 20px;
+  padding-top: 0;
+}
+

@@ -200,7 +200,8 @@ scraper), `pricePatterns` y `templates` (espejos de `price_patterns.py` y
 `resources` (las lecturas de recursos del equipo, en palabras),
 `trackers` (las secciones `[track.*]`),
 `logFiles` (los archivos de registro: cuál se está viendo, de cuándo y de qué
-tamaño).
+tamaño), `priceChart` (la geometría del gráfico de precios: escalones, color y
+qué punto hay bajo el cursor).
 
 `pricePatterns.ts` y `templates.ts` están **duplicados a propósito** con su
 módulo de Python: el servidor rechaza lo inválido con su propio mensaje, pero
@@ -430,6 +431,64 @@ backend, sin adivinar cuando la línea no lo dice.
   poner en el carro; Lider: tope por pedido). Ni `stock` ni `availability`
   entran en `Listing.hash`: el contador bajando de 45 a 44 no es "la
   publicación cambió".
+
+## Diseño
+
+El sistema de diseño vive en `design/scrapper.pen` (Pencil, pen.dev): tokens,
+componentes y las siete pantallas. `src/index.css` es su implementación: los
+`:root` son esos tokens, y la regla que ordena el color es **un solo color
+fuerte, el ámbar, gastado en una cosa: el precio** (la etiqueta sobre la foto
+es ámbar solo para la más barata del grupo). Bajó es verde y subió es coral;
+de dónde viene una publicación es un dato y va en un chip neutro. Barlow para
+la interfaz, Barlow Condensed para las cifras (`.num` / `--condensed`), IBM
+Plex Mono para el registro; se cargan de Google Fonts con fallbacks del
+sistema, así que sin internet la app se ve igual de ordenada.
+
+La navegación es un riel a la izquierda (`.rail` en `App.tsx`), pegado al
+borde y de ancho fijo: el diseño está dibujado a 1440 px, pero en una pantalla
+más ancha lo que crece es el contenido, no el margen alrededor de la app. El
+riel lleva abajo el estado del scraper en vivo (`lib/monitorLabel.ts`), porque
+"¿está corriendo?" se pregunta desde cualquier pantalla; los botones que lo
+mueven (`MonitorActions`) van en la cabecera de Estado, y lo que el monitor
+tiene que decir (`MonitorNotices`) debajo de la cabecera de Estado y de
+Búsquedas. Estado y Ajustes van en dos columnas (`.status-grid`,
+`.settings-grid`): a la izquierda lo que se hace, a la derecha con qué. En
+Estado, «Recursos del equipo» **no va en la columna lateral** sino en una
+franja a todo el ancho debajo de las dos (`.panel--wide`, `.meters--grid`,
+`.resource-details`): son seis lecturas más temperaturas, discos y equipo, y
+apiladas en 420 px hacían una columna de casi mil píxeles al lado de tres
+paneles de doscientos — media pantalla vacía a la izquierda.
+
+El gráfico de precio (`Sparkline.tsx`, «Gráfico de precio» en el diseño) es
+una **línea en escalones**, no una curva: cada precio se mantiene plano hasta
+que llega el siguiente, que es lo que una serie de precios *es* — una
+pendiente entre dos lecturas diría que el precio fue derivando. Sin ejes, sin
+relleno y sin puntos; el único punto es el del cursor, que lleva la guía y la
+cajita con el precio y la fecha de ese escalón. El color juzga la **serie
+entera** (verde si terminó más barata que como empezó, coral si más cara, gris
+si igual), no el último tramo. La geometría vive en `lib/priceChart.ts`, que se
+testea sin navegador; el componente solo mide su caja y sigue el puntero. En
+la ficha, «Historial de precios» es solo el gráfico: la lista de fechas y
+precios que iba debajo repetía lo que el cursor ya dice.
+
+Lo que no cabe desplegado en su sitio se abre en un **modal**, y hay uno solo
+(`Modal.tsx`, sobre el mismo `.overlay` que `ConfirmDialog`): los formularios
+de usuario, servicio de IA, región y lista de patrones en Ajustes, y los
+errores recientes en Estado, que se abren con «Ver errores» desde la cabecera
+del registro en vez de ser un panel. La regla es que la página de atrás no
+crece: el modal se tapa a la altura de la ventana y lo que se desplaza es su
+cuerpo, con cabecera y pie fijos. Los formularios de página (Nueva búsqueda,
+Nuevo seguimiento) ocupan todo el ancho del contenido; los campos de un panel
+van de a dos a 1440 px y de a tres en pantallas anchas.
+
+En "Búsquedas que el scraper está usando" no hay botones: la fila entera es
+"ejecutar ahora", el clic derecho la pone (o la quita) como siguiente, un chip
+de plataforma encendido —verde, con punto— es "detener la búsqueda en esa
+plataforma" y la insignia "Corriendo ahora" detiene la búsqueda entera. Un
+chip apagado no hace nada porque el monitor no sabe empezar una sola
+plataforma. Las programaciones (la global, la de una búsqueda y la de la
+revisión) son el mismo `SchedulePicker`: tres campos y no tres casillas, y el
+modo se deduce de lo escrito, igual que `scheduleFromFields` lee el archivo.
 
 ## Estilo
 
