@@ -27,6 +27,7 @@ import {
   suggestName,
   validateTracker,
 } from '../lib/trackers'
+import { formatPrice } from '../lib/format'
 import { ChipSelect, Combobox, Field, TextInput } from './form'
 import { Icon } from './icons'
 import { SafeImage } from './SafeImage'
@@ -79,7 +80,7 @@ function Detected({ analysis }: { analysis: Analysis }) {
         <div className="tracker-detected__stats">
           <div className="tracker-detected__stat">
             <span className="tracker-detected__label">Precio</span>
-            <b className="num tracker-detected__price">{price || 'No se detectó'}</b>
+            <b className="num tracker-detected__price">{price ? readablePrice(price) : 'No se detectó'}</b>
           </div>
           {stock && (
             <div className="tracker-detected__stat">
@@ -97,6 +98,15 @@ function Detected({ analysis }: { analysis: Analysis }) {
       </div>
     </div>
   )
+}
+
+/**
+ * El precio tal como lo publicó la página, con separador de miles si llegó como
+ * dígitos pelados ("7990" → "7.990"). Sin símbolo: si la página no lo imprimió,
+ * no se inventa uno.
+ */
+function readablePrice(raw: string): string {
+  return /^\d+$/.test(raw) ? formatPrice(Number(raw)) : raw
 }
 
 /** Una sección del formulario: a la izquierda qué es, a la derecha el panel. */
