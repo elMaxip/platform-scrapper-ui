@@ -22,6 +22,7 @@
 // shape — but both sit on the same `.overlay`.
 
 import { useEffect, useRef, type ReactNode } from 'react'
+import { Icon } from './icons'
 
 interface ModalProps {
   title: string
@@ -103,15 +104,7 @@ export function Modal({
             disabled={busy}
             onClick={onClose}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="m6 6 12 12M18 6 6 18"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              />
-            </svg>
+            <Icon name="close" size={17} />
           </button>
         </header>
         <div className="modal__body">{children}</div>

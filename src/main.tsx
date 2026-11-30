@@ -1,6 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './styles/ficha.css'
+import './styles/estado.css'
+import './styles/busquedas.css'
+import './styles/busqueda-form.css'
+import './styles/ajustes.css'
 import App from './App.tsx'
 import { describeUi } from './lib/version.ts'
 

@@ -18,10 +18,11 @@ import { useEffect, useState } from 'react'
 import { ApiError } from '../api/client'
 import type { SessionInfo } from '../api/config'
 import { clearSession, fetchSessions, importSession, reapplySession } from '../api/config'
-import { formatDateTime, formatRelative } from '../lib/format'
+import { formatRelative } from '../lib/format'
 import { NOVNC_URL } from '../lib/novnc'
 import type { PlatformKind } from '../lib/platforms'
 import { specOf } from '../lib/platforms'
+import { Icon } from './icons'
 
 const EMPTY: SessionInfo = {
   saved: false,
@@ -56,42 +57,13 @@ function Instructions({ kind }: { kind: PlatformKind }) {
   )
 }
 
-/**
- * What is stored right now, in one line.
- *
- * `now` is read once when the panel mounts rather than on every render: this is
- * a description of a stored file, not a clock, and a value that changes without
- * the data changing makes the render impure for no gain.
- */
-function Stored({ info, now }: { info: SessionInfo; now: number }) {
-  if (!info.saved) return <p className="panel__text">No hay ninguna sesión guardada.</p>
-
+/** The state of one session as a pill: the first thing anyone checks. */
+function SessionState({ info, now }: { info: SessionInfo; now: number }) {
+  if (!info.saved) return <span className="pill pill--idle">Sin sesión</span>
   const expiry = info.expires_at ? Date.parse(info.expires_at) : 0
-  const expired = expiry > 0 && expiry < now
-  return (
-    <p className="panel__text">
-      {`${info.cookies} cookie${info.cookies === 1 ? '' : 's'} guardada${
-        info.cookies === 1 ? '' : 's'
-      }`}
-      {info.domains.length > 0 && <> de {info.domains.join(', ')}</>}
-      {info.saved_at && <>, importadas {formatRelative(Date.parse(info.saved_at))}</>}.{' '}
-      {info.expires_at && (
-        <span className={expired ? 'session__expired' : undefined}>
-          {expired
-            ? `Vencieron el ${formatDateTime(info.expires_at)}: importa una sesión nueva.`
-            : `Válidas hasta ${formatDateTime(info.expires_at)}.`}
-        </span>
-      )}{' '}
-      {/* Stored is not the same as in use: the browser belongs to the scraping
-          thread, which takes it between searches or on its next start. */}
-      {info.pending && (
-        <span className="session__pending">
-          Todavía no están cargadas en el navegador: el monitor las toma en cuanto termine lo que
-          está haciendo, o al arrancar.
-        </span>
-      )}
-    </p>
-  )
+  if (expiry > 0 && expiry < now) return <span className="pill pill--bad">Vencida</span>
+  if (info.pending) return <span className="pill pill--warn">Por cargar</span>
+  return <span className="pill pill--ok">Con sesión</span>
 }
 
 interface SessionPanelProps {
@@ -138,7 +110,7 @@ export function SessionPanel({ marketplaces, vncEnabled = false }: SessionPanelP
   }
 
   return (
-    <>
+    <div className="panel set-session-panel">
       {notice && (
         <div className="notice" role="status">
           <span>{notice}</span>
@@ -153,48 +125,29 @@ export function SessionPanel({ marketplaces, vncEnabled = false }: SessionPanelP
         </div>
       )}
 
-      {/* Only where the monitor actually has a browser to show: it reports
-          `vnc_enabled` when it is running with a virtual screen behind it,
-          which in practice means in a container. Pasting cookies is the way
-          in when a sign-in cannot be automated; this is the way in when it
-          *can* but needs a human for one screen — a CAPTCHA, a code, a
-          "was this you?". Away from the machine, it is the only way. */}
-      {vncEnabled && (
-        <p className="panel__text">
-          El scraper está corriendo con pantalla propia, así que puedes{' '}
-          <a className="link" href={NOVNC_URL} target="_blank" rel="noreferrer">
-            abrir su navegador
-          </a>{' '}
-          y usarlo como si estuvieras sentado frente a él. Sirve para resolver un CAPTCHA,
-          escribir un código de verificación o terminar un inicio de sesión que el scraper no
-          puede completar solo. Lo que hagas ahí queda guardado en el perfil, así que la próxima
-          búsqueda ya entra con la sesión.
-        </p>
-      )}
 
-      <ul className="entity-list">
+      <ul className="set-sessions">
         {marketplaces.map(({ name, kind }) => {
           const spec = specOf(kind)
           const info = sessions[name] ?? EMPTY
           const expanded = open === name
           const text = paste[name] ?? ''
           return (
-            <li className="entity-row entity-row--stack" key={name}>
-              <div className="entity-row__line">
-                <span className={`chip chip--source-${kind}`}>{spec.short}</span>
-                <span className="entity-row__name">{spec.label}</span>
-                <span className="entity-row__fact">
-                  {info.saved ? `${info.cookies} cookies importadas` : 'Sin sesión importada'}
-                </span>
-                <div className="entity-row__tools">
-                  <button
-                    type="button"
-                    className="btn btn--small"
-                    aria-expanded={expanded}
-                    onClick={() => setOpen(expanded ? null : name)}
-                  >
-                    {expanded ? 'Listo' : 'Importar sesión'}
-                  </button>
+            <li className="set-session" key={name}>
+              <div className="set-session__head">
+                <span className="set-session__name">{spec.label}</span>
+                <SessionState info={info} now={now} />
+              </div>
+
+              {/* When, and nothing else: the pill already says whether they
+                  are expired or still waiting to be loaded. */}
+              {info.saved && info.saved_at && (
+                <p className="form-field__hint set-session__when">
+                  Cookies guardadas {formatRelative(Date.parse(info.saved_at))}
+                </p>
+              )}
+
+              <div className="set-session__tools">
                   {info.saved && !info.pending && (
                     <button
                       type="button"
@@ -208,8 +161,29 @@ export function SessionPanel({ marketplaces, vncEnabled = false }: SessionPanelP
                         }, `Se volverá a cargar la sesión de ${spec.label} en el navegador.`)
                       }}
                     >
-                      Volver a aplicar
+                      <Icon name="refresh" size={16} />
+                      Recargar cookies guardadas
                     </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn--small"
+                    aria-expanded={expanded}
+                    onClick={() => setOpen(expanded ? null : name)}
+                  >
+                    {expanded ? 'Listo' : 'Pegar cookies nuevas'}
+                  </button>
+                  {/* Only where the monitor actually has a browser to show:
+                      it reports `vnc_enabled` when it runs with a virtual
+                      screen behind it, in practice in a container. Pasting
+                      cookies is the way in when a sign-in cannot be automated;
+                      this is the way in when it can but needs a human for one
+                      screen — a CAPTCHA, a code, a "was this you?". */}
+                  {vncEnabled && (
+                    <a className="btn btn--small" href={NOVNC_URL} target="_blank" rel="noreferrer">
+                      <Icon name="external" size={16} />
+                      Iniciar sesión en el navegador
+                    </a>
                   )}
                   {info.saved && (
                     <button
@@ -223,13 +197,11 @@ export function SessionPanel({ marketplaces, vncEnabled = false }: SessionPanelP
                         }, `Sesión de ${spec.label} olvidada.`)
                       }}
                     >
+                      <Icon name="trash" size={16} />
                       Olvidar
                     </button>
                   )}
-                </div>
               </div>
-
-              <Stored info={info} now={now} />
 
               {expanded && (
                 <div className="platform-config">
@@ -291,6 +263,6 @@ export function SessionPanel({ marketplaces, vncEnabled = false }: SessionPanelP
           )
         })}
       </ul>
-    </>
+    </div>
   )
 }

@@ -1,0 +1,242 @@
+/* ficha: estilos de la pantalla, sobre la base de index.css.
+ *
+ * La ficha de una publicación (Ficha.dc.html) y, porque se llega a ella desde
+ * ahí, la vista de un grupo con sus tarjetas de publicación. */
+
+/* ------------------------------------------------------------- la ficha */
+
+/* Dos columnas que se apilan solas: la foto a la izquierda, un poco más
+   angosta, y todo lo demás a la derecha. flex-wrap y no un grid con media
+   query, para que el corte llegue cuando ya no caben, no en un ancho fijo. */
+.ficha {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: flex-start;
+}
+.ficha__media {
+  flex: 1 1 400px;
+  min-width: 0;
+  position: sticky;
+  top: 24px;
+}
+.ficha__main {
+  flex: 1.3 1 480px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+/* Apiladas, la foto ya no acompaña al texto: que se desplace con él. */
+@media (max-width: 960px) {
+  .ficha__media {
+    position: static;
+  }
+}
+
+/* La foto en su propio panel, con el recorte arriba a la derecha para la
+   salida al marketplace. */
+.ficha__photo {
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--panel-fill) padding-box, var(--panel-edge) border-box;
+}
+.ficha__photo .frame--detail {
+  border: 0;
+  border-radius: 19px;
+}
+
+.ficha__header {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ficha__title {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.ficha__price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 20px;
+}
+.ficha__move {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 6px;
+  font-weight: 500;
+}
+.ficha__move--down {
+  color: var(--down);
+}
+.ficha__move--up {
+  color: var(--up);
+}
+.ficha__price-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+/* El historial en el panel encendido: lo primero que se mira después del
+   precio. index.css separa los paneles con un margen arriba; acá el espacio
+   lo pone el gap de la columna. */
+.ficha .panel {
+  margin-top: 0;
+}
+.ficha__chart {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px 22px 16px;
+}
+.ficha__chart .panel__title {
+  margin-bottom: 0;
+}
+.ficha__since {
+  font-size: 14px;
+}
+.ficha__since--down {
+  color: var(--down);
+}
+.ficha__since--up {
+  color: var(--up);
+}
+.ficha__chart .detail__trend {
+  margin-top: 0;
+}
+
+/* Los datos de a dos, como en el diseño: etiqueta chica gris arriba, valor
+   abajo. Una sola columna cuando no caben dos de 200 px. */
+.ficha__facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 16px 24px;
+}
+@media (min-width: 640px) {
+  .ficha__facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.ficha__facts .fact {
+  gap: 2px;
+}
+.ficha__facts .fact__label {
+  font-weight: 400;
+}
+
+.ficha__sep {
+  height: 1px;
+  background: var(--sep);
+}
+.ficha__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ficha__section .panel__title {
+  margin: 0;
+}
+.ficha .detail__description {
+  max-width: 68ch;
+}
+.ficha__panel .panel__title {
+  margin-bottom: 14px;
+}
+
+/* -------------------------------------------- el gráfico, a lo grande */
+
+/* El cursor: guía punteada, punto con halo del color de la serie y la cajita
+   con el borde de los paneles. El color sigue siendo el de la serie entera
+   (verde bajó, coral subió, gris igual), que pone .sparkline--{tono}. */
+.sparkline__guide {
+  width: 0;
+  background: none;
+  border-left: 1px dashed rgba(255, 255, 255, 0.18);
+}
+.sparkline__dot {
+  border: 0;
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 20%, transparent);
+}
+.sparkline--detail .sparkline__dot {
+  width: 12px;
+  height: 12px;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, currentColor 20%, transparent),
+    0 0 16px color-mix(in srgb, currentColor 50%, transparent);
+}
+.sparkline__tip {
+  padding: 8px 12px;
+  gap: 1px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--shell-fill) padding-box, var(--shell-edge) border-box;
+  line-height: 1.3;
+}
+.sparkline--detail .sparkline__tip-when {
+  font-size: 13px;
+}
+.sparkline--detail .sparkline__line {
+  stroke-width: 2.25;
+}
+.sparkline--detail .sparkline__legend {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* ----------------------------------------------------- vista de un grupo */
+
+/* El resumen es un panel más: las cifras a la izquierda, los controles a la
+   derecha. */
+.group-summary {
+  margin-top: 0;
+}
+.group-summary .summary__actions {
+  gap: 10px 12px;
+}
+.group-targets {
+  margin: 0 0 22px;
+}
+
+/* ------------------------------------------------ tarjeta de publicación */
+
+/* El recorte va sobre la foto, que tiene su propio radio: el botón tapa su
+   esquina en vez de flotar encima de ella. */
+.card--listing .card__media {
+  border-radius: 19px 19px 0 0;
+}
+.card--listing .card__body {
+  gap: 12px;
+}
+/* Cuánto cambió y desde cuánto, en su propia línea sobre el pie. */
+.card__move {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  margin-top: auto;
+  font-size: 14px;
+  font-weight: 500;
+}
+.card__move svg {
+  flex: none;
+}
+.card__move--down {
+  color: var(--down);
+}
+.card__move--up {
+  color: var(--up);
+}
+.card__move + .card__foot {
+  margin-top: 0;
+}

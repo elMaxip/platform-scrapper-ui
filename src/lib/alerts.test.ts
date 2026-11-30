@@ -15,7 +15,6 @@ import {
   NOTIFY_PRICE_DROP_KEY,
   NOTIFY_TOP_LISTING_KEY,
   alertsFromFields,
-  alertsSummary,
   RETIRED_DESCRIPTION_LINES_KEY,
   alertsToFields,
   defaultAlerts,
@@ -119,40 +118,6 @@ describe('escribir', () => {
     ]) {
       expect(alertsFromFields(alertsToFields(draft) as Record<string, unknown>)).toEqual(draft)
     }
-  })
-})
-
-describe('el resumen', () => {
-  it('dice qué, cuándo y cuánto', () => {
-    expect(alertsSummary(defaultAlerts())).toBe(
-      'nuevas, bajadas de precio — un aviso al terminar cada búsqueda, con 25 palabras de descripción',
-    )
-    expect(alertsSummary({ ...defaultAlerts(), immediate: true, descriptionWords: 1 })).toBe(
-      'nuevas, bajadas de precio — aviso apenas aparece cada publicación, con 1 palabra de descripción',
-    )
-    expect(alertsSummary({ ...defaultAlerts(), descriptionWords: null })).toBe(
-      'nuevas, bajadas de precio — un aviso al terminar cada búsqueda, con la descripción completa',
-    )
-  })
-
-  it('nombra los motivos encendidos', () => {
-    expect(alertsSummary({ ...defaultAlerts(), notifyTopListing: true })).toContain(
-      'nuevas, bajadas de precio, top 1',
-    )
-    expect(alertsSummary({ ...defaultAlerts(), notifyNew: false })).toContain(
-      'bajadas de precio —',
-    )
-  })
-
-  it('sin ningún motivo no describe un mensaje que no va a salir', () => {
-    expect(
-      alertsSummary({
-        ...defaultAlerts(),
-        notifyNew: false,
-        notifyPriceDrop: false,
-        notifyTopListing: false,
-      }),
-    ).toBe('no se envía ningún aviso')
   })
 })
 

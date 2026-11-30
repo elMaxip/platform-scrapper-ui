@@ -173,26 +173,3 @@ export function alertsToFields(
     [RETIRED_DESCRIPTION_LINES_KEY]: undefined,
   }
 }
-
-/** What the setting says, in one phrase, for the panel heading. */
-export function alertsSummary(draft: AlertsDraft): string {
-  // Sin ninguna razón encendida no hay nada más que decir: la frase sobre
-  // cuándo y cuánto describiría un mensaje que no va a salir.
-  const kinds = [
-    draft.notifyNew && 'nuevas',
-    draft.notifyPriceDrop && 'bajadas de precio',
-    draft.notifyTopListing && 'top 1',
-  ].filter(Boolean) as string[]
-  if (!kinds.length) return 'no se envía ningún aviso'
-
-  const when = draft.immediate
-    ? 'aviso apenas aparece cada publicación'
-    : 'un aviso al terminar cada búsqueda'
-  const how =
-    draft.descriptionWords === null
-      ? 'con la descripción completa'
-      : `con ${draft.descriptionWords} ${
-          draft.descriptionWords === 1 ? 'palabra' : 'palabras'
-        } de descripción`
-  return `${kinds.join(', ')} — ${when}, ${how}`
-}

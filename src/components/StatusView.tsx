@@ -1,68 +1,52 @@
-// "Estado del scraper": qué está haciendo el scraper y con qué configuración.
+// "Estado del scraper": qué está haciendo el scraper, su registro y su equipo.
 //
 // Everything on this screen comes from the monitor's own report of itself.
 // That is the constraint the whole screen is built around, because the
 // interesting failure is precisely the one an inferring UI cannot show: the
 // user changes a maximum price, this app happily renders the new number, and
-// the scraper goes on searching with the old one until it reloads.
+// the scraper goes on searching with the old one until it reloads. So the one
+// comparison that matters — saved versus loaded, by the monitor's own hashes —
+// surfaces as a banner when they differ, and says nothing when they agree.
 //
-// So three things are kept visibly apart:
-//
-//   Configuración guardada    what is on disk — what the user last saved.
-//   Configuración cargada     what the scraping thread actually took up, with
-//                             the version it was loaded under.
-//   Estado runtime            what it is doing right now.
-//
-// The comparison is between two hashes of the config files, computed by the
-// monitor: one of the files as they are now, one of the files as they were when
-// it read them. Equal means the scraper has the change. Nothing softer than
-// that is allowed to display a tick.
-//
-// La pantalla sigue el diseño de `design/scrapper.pen` (frame "Estado"): dos
-// columnas —a la izquierda qué está haciendo, a la derecha con qué— y en cada
-// panel un título, una frase y una fila de datos grandes en la condensada.
+// La pantalla sigue el diseño «Estado»: tres pestañas, Actividad, Registro y
+// Equipo, y en cada una solo lo que el diseño dibuja. Antes había una cuarta
+// (la comparación completa y el visor del archivo) y párrafos que explicaban
+// cada panel; se fueron porque la pregunta que trae a alguien acá es "¿qué
+// está haciendo?", y cada frase de más empujaba la respuesta hacia abajo.
 
+import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
+import type { SessionInfo } from '../api/config'
+import { fetchSessions } from '../api/config'
 import type { ConfigState } from '../hooks/useConfig'
 import type { Logs } from '../hooks/useLogs'
 import type { Monitor } from '../hooks/useMonitor'
-import type {
-  DiskHealthReading,
-  ScraperSearch,
-  ScraperState,
-  TemperatureReading,
-} from '../api/scraper'
+import type { ScraperSearch, ScraperState } from '../api/scraper'
 import type { ApiError } from '../api/client'
-import { formatDateTime, formatFuture, formatPast, formatRelative } from '../lib/format'
+import { formatFuture, formatPast } from '../lib/format'
 import { NOVNC_URL } from '../lib/novnc'
 import type { SearchControls } from '../hooks/useSearchControls'
 import { specOf } from '../lib/platforms'
 import type { PlatformKind } from '../lib/platforms'
-import { hasSchedule } from '../lib/schedule'
 import { TRACKED_PLATFORM } from '../lib/trackers'
-import {
-  OUTCOME_LABEL,
-  appliedSentence,
-  groupByItem,
-  phaseLabel,
-  phaseSentence,
-  priceBandOf,
-  queryOf,
-} from '../lib/scraperState'
+import { OUTCOME_LABEL, groupByItem, phaseLabel, priceBandOf, queryOf } from '../lib/scraperState'
 import type { SearchGroup } from '../lib/scraperState'
+import { formatCelsius, gpuMetric, levelOf, sampleAgeSentence } from '../lib/resources'
+import type { Level } from '../lib/resources'
 import {
-  driveLevel,
-  driveLifeSentence,
-  formatCelsius,
-  formatPowerOnHours,
-  levelOf,
-  machineSentence,
-  metricsOf,
-  sampleAgeSentence,
-  temperatureLevel,
-  temperatureRows,
-} from '../lib/resources'
+  cpuTemperature,
+  lastRunOf,
+  machineShort,
+  newCount,
+  nowChip,
+  reviewProgress,
+  ringGeometry,
+  ringsOf,
+  sessionLabel,
+} from '../lib/statusView'
+import type { Ring } from '../lib/statusView'
 import { describeBackend, describeUi } from '../lib/version'
-import { ConfigViewer } from './ConfigViewer'
+import { Icon } from './icons'
 import { LogConsole } from './LogConsole'
 import { MonitorActions, MonitorNotices } from './MonitorBar'
 import { ErrorState, SkeletonGrid } from './ui'
@@ -128,240 +112,60 @@ function platformLabel(name: string, kind: string | null): string {
   return spec ? spec.chip : name
 }
 
-/** "una", "dos"… up to ten, so a sentence can count without a numeral. */
-const COUNT_WORDS = [
-  'ninguna',
-  'una',
-  'dos',
-  'tres',
-  'cuatro',
-  'cinco',
-  'seis',
-  'siete',
-  'ocho',
-  'nueve',
-  'diez',
-]
-function countWord(count: number): string {
-  return COUNT_WORDS[count] ?? String(count)
-}
 
 /**
- * Un dato grande: etiqueta chica arriba, cifra en la condensada abajo.
+ * Una cifra: etiqueta chica gris arriba, valor abajo. El "Dato" del diseño.
  *
- * Es el componente "Dato" del diseño. El tono va en el valor, nunca en la
- * etiqueta: ámbar es "lo que viene", verde es "bajó" o "nuevo", y sin tono es
- * un número que no opina.
+ * El tono va en el valor, nunca en la etiqueta: azul es "lo que viene después"
+ * y sin tono es un número que no opina.
  */
-function Dato({
-  label,
-  value,
-  tone,
-  hint,
-  small,
-}: {
-  label: string
-  value: string
-  tone?: 'amber' | 'down' | 'up' | 'warn' | 'dim' | 'alert'
-  hint?: string
-  small?: boolean
-}) {
+function Stat({ label, value, tone }: { label: string; value: string; tone?: 'next' | 'dim' }) {
   return (
-    <div className={`dato${small ? ' dato--small' : ''}`}>
-      <span className="dato__label">{label}</span>
-      <span className={`dato__value num${tone ? ` dato__value--${tone}` : ''}`}>{value}</span>
-      {hint && <span className="dato__hint">{hint}</span>}
+    <div className="stat">
+      <span className="stat__label">{label}</span>
+      <span className={`stat__value num${tone ? ` stat__value--${tone}` : ''}`}>{value}</span>
     </div>
   )
 }
 
-/** Saved versus loaded: the one comparison the rest of the screen rests on. */
-function ConfigSyncPanel({ state }: { state: ScraperState }) {
+/**
+ * La franja de Actividad: hay un cambio guardado que el scraper todavía no usa.
+ *
+ * Solo aparece cuando hay algo que decir — una franja amarilla siempre presente
+ * dejaría de leerse el segundo día. Los dos IDs van al lado porque son la
+ * prueba: el aviso no lo deduce esta app, lo dicen los hashes del monitor.
+ */
+function SyncBanner({ state }: { state: ScraperState }) {
   const { config, scraping } = state
-  const stale = config.status === 'stale'
-  const unknown = config.status === 'unknown'
-  // Settings the running search could not absorb. Green means the scraper has
-  // confirmed the change is in its running state — never merely that the file
-  // was saved — so a change that half landed says so rather than showing a tick.
-  const deferred = config.applied?.live?.deferred ?? []
-
+  if (config.status !== 'stale') return null
   return (
-    <section className={`panel${stale ? ' panel--alert' : ''}`}>
-      <h3 className="panel__title">Configuración en uso</h3>
-      <p className="panel__text">
-        Se comparan el ID del archivo guardado y el del que el scraper cargó.{' '}
-        {unknown ? (
-          'El scraper aún no ha cargado ninguna configuración, así que no hay con qué compararla.'
-        ) : stale ? (
-          <>
-            Guardaste cambios{' '}
-            {config.saved_at ? formatRelative(config.saved_at * 1000) : 'hace poco'}; el scraper
-            todavía usa la versión anterior y{' '}
-            {scraping.running
-              ? 'toma la nueva sin cortar la búsqueda en curso, salvo que la hayas eliminado o desactivado.'
-              : 'toma la nueva sola, en segundos.'}
-          </>
-        ) : (
-          'Coinciden: lo que ves en Búsquedas y en Ajustes es exactamente lo que está corriendo.'
-        )}
-      </p>
-
-      {/* El veredicto de la comparación de abajo, en dos palabras: los dos
-          IDs coinciden o no. Sin comparar no hay veredicto, y no se finge. */}
-      <div className="panel__row">
-        {stale ? (
-          <span className="badge badge--accent">Cambios sin cargar</span>
-        ) : unknown ? (
-          <span className="badge badge--muted">Sin comparar</span>
-        ) : (
-          <span className="badge badge--drop">Configuración sincronizada</span>
-        )}
-      </div>
-
-      <div className="facts facts--split">
-        <div className="fact">
-          <span className="fact__label">Archivo guardado</span>
-          <span className="fact__value fact__value--mono">
-            {shortVersion(config.saved_version)}
-          </span>
-          <span className="fact__hint">
-            {config.saved_at
-              ? `guardada ${formatRelative(config.saved_at * 1000)}`
-              : (config.error ?? 'no se pudo leer el archivo')}
-          </span>
-        </div>
-        <div className="fact">
-          <span className="fact__label">Archivo que el scraper leyó</span>
-          <span className="fact__value fact__value--mono">
-            {shortVersion(config.loaded_version)}
-          </span>
-          <span className="fact__hint">
-            {config.loaded_at ? `cargada ${ago(config.loaded_at)}` : 'todavía no cargó ninguna'}
-          </span>
-        </div>
-      </div>
-
-      {/* Which change landed, not just that the versions agree — they also
-          agree on a monitor where nothing has ever been edited. This is the
-          part the user who just pressed save is actually asking after. */}
-      {config.applied && (
-        <p className="panel__text panel__text--dim panel__text--after">
-          Último cambio aplicado {ago(config.applied.at)}. {appliedSentence(config.applied)}
-        </p>
-      )}
-
-      {/* The honest half of "applied immediately". Some settings went into the
-          URL the running search is already paging through, and no amount of
-          reloading changes a request that has been made — so they are named,
-          with when they will take effect, instead of being counted as in use. */}
-      {deferred.length > 0 && (
-        <p className="sync sync--stale">
-          <strong>Falta que se apliquen algunos ajustes de la búsqueda en curso.</strong>{' '}
-          {deferred.join(', ')} {deferred.length === 1 ? 'entró' : 'entraron'} en la consulta que
-          el scraper ya está recorriendo, así que {deferred.length === 1 ? 'rige' : 'rigen'} desde
-          la próxima vez que se ejecute “{config.applied?.live?.item}”. El resto ya está en uso.
-        </p>
-      )}
-    </section>
+    <div className="sync-banner" role="status">
+      <span className="sync-banner__dot" aria-hidden="true" />
+      <span className="sync-banner__text">
+        <strong>Cambios guardados sin cargar.</strong>{' '}
+        <span className="sync-banner__muted">
+          {scraping.running ? 'Entran al terminar esta búsqueda.' : 'Los toma en segundos.'}
+        </span>
+      </span>
+      <span className="sync-banner__ids mono">
+        usa {shortVersion(config.loaded_version)}, guardado{' '}
+        <span className="sync-banner__saved">{shortVersion(config.saved_version)}</span>
+      </span>
+    </div>
   )
 }
 
 /**
- * Qué build está corriendo, en las dos mitades.
- *
- * On this screen because the moment this is read is a deployment: a tag was
- * pushed, watchtower pulled something, and the only question is whether the
- * containers in front of you are the new ones.
- *
- * Two numbers and no verdict: the interface and the monitor are two images from
- * two repositories with two tag histories, so "they differ" is not by itself a
- * fault, and a warning that said otherwise would cry wolf on every release
- * where only one of them changed.
- */
-function VersionsPanel({ monitor }: { monitor: Monitor }) {
-  const ui = describeUi()
-  const backend = describeBackend(monitor.version)
-
-  return (
-    <section className="panel">
-      <h3 className="panel__title">Versión en ejecución</h3>
-      <p className="panel__text">
-        El tag de git de cada imagen. Después de publicar una versión, estos son los números que
-        tienen que cambiar.
-      </p>
-      <div className="facts facts--split">
-        <div className="fact">
-          <span className="fact__label">Interfaz</span>
-          <span className="fact__value fact__value--mono">{ui.label}</span>
-          <span className="fact__hint">{ui.hint}</span>
-        </div>
-        <div className="fact">
-          <span className="fact__label">Backend (monitor)</span>
-          <span className="fact__value fact__value--mono">{backend.label}</span>
-          <span className="fact__hint">{backend.hint}</span>
-        </div>
-      </div>
-    </section>
-  )
-}
-
-/**
- * La puerta a la pantalla del navegador del scraper.
- *
- * Only where there is something to open: `vnc_enabled` is the monitor saying it
- * runs with a screen of its own behind it, which in practice means in a
- * container. Outside one the browser is already on the desktop and a button
- * promising to show it would open a page that cannot connect to anything.
- *
- * The moment somebody needs it is not a settings moment — it is a CAPTCHA, a
- * verification code, a "was this you?" — which is why it lives on the screen
- * that shows what the scraper is doing.
- */
-function BrowserViewPanel({ resources }: { resources: ScraperState['resources'] }) {
-  const inventory = resources?.browsers
-  const count = inventory?.count ?? 0
-  // Los navegadores contados son solo los del scraper: los publican los hilos
-  // que los tienen abiertos, no se deducen mirando la máquina.
-  const lanes = (inventory?.detail ?? []).map((row) =>
-    row.lane === 'updates'
-      ? 'revisión'
-      : row.lane === 'main'
-        ? 'búsqueda'
-        : platformLabel(row.lane, null),
-  )
-  return (
-    <section className="panel">
-      <h3 className="panel__title">Navegador del scraper</h3>
-      <p className="panel__text">
-        {count === 0
-          ? 'Ningún navegador abierto ahora mismo; se abre al empezar la próxima búsqueda. '
-          : `${capitalize(countWord(count))} ${count === 1 ? 'navegador abierto' : 'navegadores abiertos'} por los hilos del scraper: ${lanes.join(' y ')}. `}
-        Se {count === 1 ? 'puede' : 'pueden'} ver en vivo y usar: sirve para resolver un CAPTCHA o
-        terminar un inicio de sesión que el scraper no puede completar solo, y lo que hagas ahí
-        queda en su perfil.
-      </p>
-      <div className="panel__row">
-        <a className="btn" href={NOVNC_URL} target="_blank" rel="noreferrer">
-          Ver el navegador
-        </a>
-      </div>
-    </section>
-  )
-}
-
-/**
- * La insignia de la derecha de una fila: cuándo le toca a esa búsqueda.
+ * La insignia de la derecha de una fila: cuándo le toca a esa búsqueda. El tono `time` es una
+ * hora a secas y se dibuja como texto, no como insignia.
  *
  * Una sola respuesta por fila, en este orden: corriendo, deteniéndose, elegida
- * como siguiente, desactivada, o su próximo turno. El horario propio se lee del
- * archivo y no del scraper, porque el scraper no distingue una programación
- * heredada de una escrita — y lo que la insignia dice es de dónde sale la hora.
+ * como siguiente, desactivada, o su próximo turno.
  */
 function whenBadge(
   group: SearchGroup,
   isNext: boolean,
   stopping: boolean,
-  own: boolean,
 ): { text: string; tone: string } {
   if (group.running && stopping) return { text: 'Deteniéndose…', tone: 'warn' }
   if (group.running) return { text: 'Corriendo ahora', tone: 'accent' }
@@ -380,11 +184,13 @@ function whenBadge(
     .sort()[0]
   if (!next) return { text: 'Sin programar', tone: 'muted' }
   const when = capitalize(soon(next))
-  return { text: own ? `${when} · horario propio` : when, tone: 'next' }
+  // Una hora programada no es una noticia: va en texto tenue, no en insignia.
+  return { text: when, tone: 'time' }
 }
 
 /**
- * Una fila por búsqueda: el nombre, un chip por plataforma y cuándo le toca.
+ * Una fila por búsqueda: el nombre con su última pasada, un chip por
+ * plataforma y cuándo le toca.
  *
  * Las tres acciones que antes eran botones ahora son gestos sobre la fila:
  *
@@ -396,19 +202,12 @@ function whenBadge(
  * Un chip apagado no hace nada: no existe "empezar solo en esta plataforma"
  * en el monitor, y un control que no hace nada es peor que ninguno.
  */
-function SearchRow({
-  group,
-  controls,
-  own,
-}: {
-  group: SearchGroup
-  controls: SearchControls
-  own: boolean
-}) {
+function SearchRow({ group, controls }: { group: SearchGroup; controls: SearchControls }) {
   const isNext = controls.nextItem === group.item
   const stopping = controls.isStopping(group.item)
-  const badge = whenBadge(group, isNext, stopping, own)
+  const badge = whenBadge(group, isNext, stopping)
   const runnable = group.active && !group.running && !controls.busy
+  const last = lastRunOf(group.rows)
 
   function runNow() {
     if (runnable) void controls.runNow(group.item)
@@ -445,7 +244,14 @@ function SearchRow({
         void controls.chooseNext(isNext ? null : group.item)
       }}
     >
-      <span className="runline__name">{group.item}</span>
+      <span className="runline__main">
+        <span className="runline__name">{group.item}</span>
+        <span className="runline__sub">
+          {last.at
+            ? `Última: ${ago(last.at)}${last.found === null ? '' : `, ${newCount(last.found)}`}`
+            : 'Todavía no se ha ejecutado'}
+        </span>
+      </span>
       <span className="runline__platforms">
         {group.rows.length === 0 ? (
           // Every platform switched off. The row stays -- the search exists
@@ -458,22 +264,27 @@ function SearchRow({
           ))
         )}
       </span>
-      {group.running && !stopping ? (
-        <button
-          type="button"
-          className={`badge badge--${badge.tone} badge--action`}
-          disabled={controls.busy}
-          title="Detener esta búsqueda y pasar a la siguiente. Termina como si hubiera acabado sola; el scraper no cierra el navegador."
-          onClick={(event) => {
-            event.stopPropagation()
-            void controls.stop(group.item)
-          }}
-        >
-          {badge.text}
-        </button>
-      ) : (
-        <span className={`badge badge--${badge.tone}`}>{badge.text}</span>
-      )}
+      <span className="runline__when">
+        {group.running && !stopping ? (
+          <button
+            type="button"
+            className={`badge badge--${badge.tone} badge--action`}
+            disabled={controls.busy}
+            title="Detener esta búsqueda y pasar a la siguiente. Termina como si hubiera acabado sola; el scraper no cierra el navegador."
+            onClick={(event) => {
+              event.stopPropagation()
+              void controls.stop(group.item)
+            }}
+          >
+            <Icon name="stop" size={12} />
+            {badge.text}
+          </button>
+        ) : badge.tone === 'time' ? (
+          <span className="runline__time num">{badge.text}</span>
+        ) : (
+          <span className={`badge badge--${badge.tone}`}>{badge.text}</span>
+        )}
+      </span>
     </div>
   )
 }
@@ -530,61 +341,58 @@ function PlatformChip({ row, controls }: { row: ScraperSearch; controls: SearchC
 function SearchesPanel({
   state,
   controls,
-  config,
   onOpenSearches,
 }: {
   state: ScraperState
   controls: SearchControls
-  config: ConfigState
   onOpenSearches: () => void
 }) {
   const groups = groupByItem(state.searches)
-  const active = groups.filter((group) => group.active).length
+  const running = groups.filter((group) => group.running).length
+  const count = `${groups.length} ${groups.length === 1 ? 'búsqueda' : 'búsquedas'}`
 
   return (
-    <section className="panel">
-      <h3 className="panel__title">Búsquedas que el scraper está usando</h3>
+    <section className="panel panel--flush">
+      <div className="flush-head">
+        <div>
+          {groups.length > 0 && (
+            <span className="panel__over">
+              {running > 0 ? `${count}, ${running} corriendo` : count}
+            </span>
+          )}
+          <h3 className="panel__title">Búsquedas que el scraper está usando</h3>
+        </div>
+        {groups.length > 0 && (
+          <span className="flush-head__hint">Clic: ejecutar ahora. Clic derecho: la siguiente.</span>
+        )}
+      </div>
       {groups.length === 0 ? (
-        <>
-          <p className="panel__text">
-            <strong>No hay ninguna búsqueda configurada.</strong> El scraper permanecerá inactivo
-            hasta que agregues una. No es un error: es un estado normal, y mientras tanto no abre
-            el navegador ni consume recursos.
-          </p>
+        <div className="flush-body">
+          <p className="panel__text">No hay ninguna búsqueda configurada.</p>
           <div className="panel__row">
             <button type="button" className="btn btn--primary" onClick={onOpenSearches}>
+              <Icon name="plus" size={16} />
               Crear una búsqueda
             </button>
           </div>
-        </>
+        </div>
       ) : (
         <>
-          <p className="panel__text">
-            {capitalize(countWord(active))} {active === 1 ? 'búsqueda activa' : 'búsquedas activas'}
-            , las que el proceso tiene cargadas y no las del archivo. Cada una corre en todos los
-            marketplaces salvo que diga lo contrario; las tiendas solo donde se encendieron. Una
-            plataforma se enciende mientras el scraper está buscando ahí.
-          </p>
-          <p className="panel__text panel__text--dim">
-            Clic en una fila: ejecutarla ahora. Clic derecho: ponerla como siguiente. Clic en una
-            plataforma encendida: detener la búsqueda ahí.
-          </p>
+          {/* La respuesta a un clic (ejecutar, detener, elegir la siguiente):
+              sin ella un gesto sobre la fila no tendría eco. */}
           {controls.message && (
-            <p className="notice" role="status">
-              {controls.message}
-              <button type="button" className="notice__close" onClick={controls.clearMessage}>
-                Cerrar
-              </button>
-            </p>
+            <div className="flush-body flush-body--tight">
+              <p className="notice" role="status">
+                {controls.message}
+                <button type="button" className="notice__close" onClick={controls.clearMessage}>
+                  Cerrar
+                </button>
+              </p>
+            </div>
           )}
           <div className="runlines">
             {groups.map((group) => (
-              <SearchRow
-                group={group}
-                controls={controls}
-                own={hasSchedule(config.draftFor(group.item).schedule)}
-                key={group.item}
-              />
+              <SearchRow group={group} controls={controls} key={group.item} />
             ))}
           </div>
         </>
@@ -594,213 +402,189 @@ function SearchesPanel({
 }
 
 /**
- * The review interval in words, from what the monitor resolved.
+ * La revisión de publicaciones guardadas: la barra del diseño y tres cifras.
  *
- * Built from the monitor's own numbers rather than from the config file: what
- * decides the next round is the schedule the scraping thread loaded, and that
- * is behind the file for as long as it takes to reload. Saying it from the file
- * would be right most of the time and wrong exactly when it matters.
+ * Es la única barra de progreso de la pantalla, y está acá y no en el panel de
+ * la búsqueda a propósito: una búsqueda en Facebook o Mercado Libre no sabe
+ * cuántas páginas tiene hasta llegar a la última, así que su barra tendría un
+ * total inventado. Una ronda de revisión sí sabe su tamaño desde que arma la
+ * cola, y el monitor lo informa en `updates.progress`. Sin ronda en curso la
+ * pista queda vacía en vez de desaparecer, para que el panel no salte.
  */
-function reviewCadence(schedule: ScraperState['updates']['schedule']): string {
-  if (!schedule) return 'cuando el monitor lo decide'
-  const every = (seconds: number | null): string => {
-    if (!seconds) return ''
-    if (seconds % 3600 === 0) return `${seconds / 3600} h`
-    if (seconds % 60 === 0) return `${seconds / 60} min`
-    return `${seconds} s`
-  }
-  const parts: string[] = []
-  if (schedule.mode === 'fixed' || schedule.mode === 'default') {
-    parts.push(`cada ${every(schedule.interval)}`)
-  }
-  if (schedule.mode === 'random') {
-    parts.push(`cada ${every(schedule.interval)} a ${every(schedule.max_interval)}, al azar`)
-  }
-  if (schedule.start_at.length) parts.push(`a las ${schedule.start_at.join(', ')}`)
-  parts.push(`${schedule.batch} ${schedule.batch === 1 ? 'ficha' : 'fichas'} por vez`)
-  return parts.join(', ') + (schedule.default ? ' (valores por defecto del monitor)' : '')
+function UpdatesPanel({ updates }: { updates: ScraperState['updates'] }) {
+  const progress = reviewProgress(updates)
+  const disabled = updates.enabled === false
+  return (
+    <section className="panel review">
+      <h3 className="panel__title">Revisión de publicaciones</h3>
+      <div className="review__track">
+        <div
+          className="hatch progress"
+          role="progressbar"
+          aria-label="Avance de la revisión"
+          aria-valuemin={0}
+          aria-valuemax={progress?.total ?? 0}
+          aria-valuenow={progress?.done ?? 0}
+        >
+          {progress && <div className="progress__fill" style={{ width: `${progress.percent}%` }} />}
+        </div>
+        <div className="review__line">
+          {progress ? (
+            <>
+              <span>
+                <b>Ficha {progress.done}</b> de {progress.total}
+              </span>
+              {updates.started_at && <span>Empezó {ago(updates.started_at)}</span>}
+            </>
+          ) : (
+            <span>{updates.running ? 'Revisando' : 'Sin revisión en curso'}</span>
+          )}
+        </div>
+      </div>
+      <div className="stats-row">
+        <Stat label="Última revisión" value={ago(updates.last_run ?? updates.last?.at)} />
+        <Stat
+          label="Próxima"
+          value={
+            disabled
+              ? 'Deshabilitada'
+              : updates.running
+                ? 'En curso'
+                : capitalize(soon(updates.next_run))
+          }
+        />
+        <Stat label="En cola" value={updates.pending === null ? '—' : String(updates.pending)} />
+      </div>
+    </section>
+  )
 }
 
-/** What the scraper is set to re-check, when, and how that is going. */
-function UpdatesPanel({ updates }: { updates: ScraperState['updates'] }) {
-  const disabled = updates.enabled === false
-  const state = disabled ? 'Deshabilitada' : updates.running ? 'Revisando ahora' : 'En espera'
-  const last = updates.last
+/**
+ * Qué está haciendo ahora: el panel destacado de Actividad.
+ *
+ * Se enciende (borde tibio y cuadrícula) solo mientras algo corre de verdad,
+ * según las filas que el monitor marca `running`: un panel destacado sobre un
+ * scraper parado anunciaría actividad que no hay. El botón del recorte detiene
+ * la búsqueda en curso, y solo aparece cuando hay exactamente una — con dos en
+ * paralelo no habría forma de saber cuál detiene; para eso están sus filas.
+ *
+ * El diseño dibuja además una barra de páginas y "nuevas en esta pasada": el
+ * monitor no conoce el total de páginas de Facebook ni de Mercado Libre, así
+ * que no están. La barra vive en la revisión, que sí sabe su tamaño.
+ */
+function NowPanel({
+  state,
+  controls,
+  vncEnabled,
+}: {
+  state: ScraperState
+  controls: SearchControls
+  vncEnabled: boolean
+}) {
+  const last = state.scraping.last
+  const groups = groupByItem(state.searches)
+  const running = groups.filter((group) => group.running)
+  const reviewing = state.updates.running
+  const live = running.length > 0 || reviewing
+  const single = running.length === 1 ? running[0] : null
+  const chip = nowChip({
+    searching: running.length > 0,
+    reviewing,
+    runState: state.run_state,
+    phase: state.phase.name,
+  })
+  const started = running
+    .flatMap((group) => group.rows.filter((row) => row.running))
+    .map((row) => row.started_at)
+    .filter((iso): iso is string => Boolean(iso))
+    .sort()[0]
+  // La elegida a mano manda; si no hay, la que el horario pone primero.
+  const scheduled = state.searches
+    .filter((row) => row.enabled && !row.running && row.next_run)
+    .sort((a, b) => (a.next_run ?? '').localeCompare(b.next_run ?? ''))[0]
+  const nextName = controls.nextItem ?? scheduled?.item ?? null
+
+  const title =
+    running.length > 0
+      ? running
+          .map(
+            (group) =>
+              `${group.item} en ${group.rows
+                .filter((row) => row.running)
+                .map((row) => platformLabel(row.marketplace, row.market_type))
+                .join(' y ')}`,
+          )
+          .join(' · ')
+      : reviewing
+        ? 'Revisión de publicaciones'
+        : 'Sin búsqueda en curso'
+  const chipClass =
+    chip.tone === 'live'
+      ? 'chip chip--live chip--static'
+      : chip.tone === 'warn'
+        ? 'badge badge--warn'
+        : chip.tone === 'bad'
+          ? 'badge badge--rise'
+          : 'chip chip--muted'
 
   return (
-    <section className="panel">
-      <h3 className="panel__title">Revisión de publicaciones existentes</h3>
-      <p className="panel__text">
-        Buscar y revisar son dos trabajos. La búsqueda solo mira lo nunca visto; el precio, el
-        stock y las bajadas los lee la revisión, ficha por ficha,{' '}
-        {reviewCadence(updates.schedule)}
-        {updates.marketplaces.length > 0
-          ? `, en ${updates.marketplaces.map((name) => platformLabel(name, null)).join(', ')}`
-          : ''}
-        .{' '}
-        {disabled
-          ? 'Ahora no hay ninguna plataforma habilitada donde volver a leer las publicaciones.'
-          : updates.parallel
-            ? 'Corre en su propio navegador, en paralelo con la búsqueda.'
-            : 'Comparte el navegador con la búsqueda: se turnan.'}
-      </p>
+    <section className={`panel now${live ? ' panel--lit' : ''}`}>
+      {single && !controls.isStopping(single.item) && (
+        <div className="notch">
+          <button
+            type="button"
+            className="icon-btn icon-btn--danger"
+            aria-label="Detener esta búsqueda"
+            title="Detener esta búsqueda y pasar a la siguiente. El scraper no cierra el navegador."
+            disabled={controls.busy}
+            onClick={() => void controls.stop(single.item)}
+          >
+            <Icon name="stop" />
+          </button>
+        </div>
+      )}
 
-      <div className="datos">
-        <Dato
-          label="Estado"
-          value={state}
-          tone={disabled ? 'dim' : undefined}
-          hint={
-            updates.running
-              ? updates.current
-                ? `#${updates.current.listing_id} en ${updates.current.marketplace}`
-                : `empezó ${ago(updates.started_at)}`
-              : undefined
-          }
-        />
-        <Dato
-          label="Última revisión"
-          value={ago(updates.last_run ?? last?.at)}
-          hint={
-            updates.last_run || last
-              ? formatDateTime(updates.last_run ?? last?.at)
-              : 'todavía no se ha hecho ninguna'
-          }
-        />
-        <Dato
-          label="Próxima"
-          value={updates.running ? 'En curso' : capitalize(soon(updates.next_run))}
-          tone="amber"
-          hint={
-            updates.running
-              ? undefined
-              : updates.next_run
-                ? formatDateTime(updates.next_run)
-                : 'todavía no hay ninguna programada'
-          }
-        />
-        <Dato
-          label="En cola"
-          value={updates.pending === null ? '—' : String(updates.pending)}
-          hint={
-            updates.pending === null ? 'todavía no se ha armado la cola' : 'esperando su revisión'
+      <div className={`now__head${single ? ' now__head--notched' : ''}`}>
+        <div className="now__title">
+          <span className={chipClass} title={phaseLabel(state.phase.name, state.run_state).text}>
+            {chip.tone === 'live' && <span className="chip__dot" aria-hidden="true" />}
+            {chip.text}
+          </span>
+          <h3 className="now__name">{title}</h3>
+        </div>
+        {vncEnabled && (
+          <a
+            className="btn btn--small"
+            href={NOVNC_URL}
+            target="_blank"
+            rel="noreferrer"
+            title="El navegador del scraper, en vivo y usable: para un CAPTCHA o un inicio de sesión."
+          >
+            <Icon name="external" size={14} />
+            Ver el navegador
+          </a>
+        )}
+      </div>
+
+      {started && <span className="now__since">Empezó {ago(started)}</span>}
+
+      <div className="stats-row">
+        <Stat label="Siguiente búsqueda" value={nextName ?? '—'} tone={nextName ? 'next' : 'dim'} />
+        <Stat
+          label="Próxima revisión"
+          value={
+            reviewing
+              ? 'En curso'
+              : state.updates.enabled === false
+                ? 'Deshabilitada'
+                : capitalize(soon(state.updates.next_run))
           }
         />
         {last && (
-          <Dato
-            label="Actualizadas"
-            value={String(last.updated)}
-            tone={last.updated > 0 ? 'down' : undefined}
-            hint={`en la última tanda: revisó ${last.checked}, eliminó ${last.removed}${
-              last.skipped > 0 ? `, saltó ${last.skipped}` : ''
-            }`}
+          <Stat
+            label="Última ejecución"
+            value={capitalize(ago(last.finished_at))}
           />
-        )}
-      </div>
-
-      {updates.interval ? (
-        <p className="panel__text panel__text--dim panel__text--after">
-          No se vuelve a abrir una publicación antes de {Math.round(updates.interval / 3600)} h
-          desde la última vez que se miró.
-        </p>
-      ) : null}
-    </section>
-  )
-}
-
-/**
- * Los recursos del equipo donde corre el scraper.
- *
- * Del equipo, no del navegador que está mirando esto: son dos máquinas
- * distintas en cuanto alguien abre la interfaz desde el teléfono, y la que
- * importa es la que tiene los Chromium abiertos.
- *
- * Los números salen de un muestreo que el backend hace en su propio hilo, así
- * que abrir esta pantalla no mide nada — se lee la última muestra. Y una
- * lectura que no se pudo tomar dice “No disponible” con su motivo: un 0% en una
- * GPU que no existe se lee como una GPU ociosa, que es peor que no poner nada.
- */
-/**
- * Los recursos de la máquina que corre el scraper.
- *
- * Va a todo el ancho, debajo de las dos columnas, y no en la lateral: son seis
- * lecturas con barra más las temperaturas, el desgaste de los discos y el
- * nombre del equipo, y apiladas en 420 px hacían una columna de casi mil
- * píxeles al lado de tres paneles de doscientos — media pantalla vacía a la
- * izquierda. En una fila entera las lecturas van de a tres y los tres
- * detalles de abajo, uno por columna, ocupan lo que antes se sobraba.
- */
-function ResourcesPanel({ resources }: { resources: ScraperState['resources'] }) {
-  // Un monitor anterior a esto no manda la clave. No es un error ni un estado
-  // que valga la pena dibujar: simplemente no hay panel.
-  if (!resources) return null
-  const metrics = metricsOf(resources)
-  const machine = machineSentence(resources.machine)
-
-  return (
-    <section className="panel panel--wide">
-      <h3 className="panel__title">Recursos del equipo</h3>
-      <p className="panel__text">
-        {capitalize(sampleAgeSentence(resources))}, de la máquina que corre el scraper y no de
-        este navegador.{machine ? ` ${machine}` : ''}
-      </p>
-
-      <div className="meters meters--grid">
-        {metrics.map((metric) => {
-          const level = metric.available ? levelOf(metric.percent) : 'ok'
-          return (
-            <div className="meter-row" key={metric.label}>
-              <div className="meter-row__head">
-                <span className="meter-row__label">{metric.label}</span>
-                <span
-                  className={`meter-row__value num${
-                    !metric.available
-                      ? ' meter-row__value--dim'
-                      : level !== 'ok'
-                        ? ` meter-row__value--${level}`
-                        : ''
-                  }`}
-                >
-                  {metric.value}
-                </span>
-              </div>
-              {metric.percent !== null || !metric.available ? (
-                <span
-                  className={`meter meter--${level}`}
-                  role="img"
-                  aria-label={`${metric.label}: ${metric.value}`}
-                >
-                  {metric.percent !== null && (
-                    <span
-                      className="meter__fill"
-                      style={{ width: `${Math.min(100, Math.max(0, metric.percent))}%` }}
-                    />
-                  )}
-                </span>
-              ) : null}
-              <span className="meter-row__hint">{metric.hint}</span>
-            </div>
-          )
-        })}
-      </div>
-
-      <div className="resource-details">
-        <div className="resource-details__cell">
-          <span className="resource-details__title">Temperaturas</span>
-          <TemperaturesBlock reading={resources.temperatures} />
-        </div>
-        <div className="resource-details__cell">
-          <span className="resource-details__title">Vida útil del almacenamiento</span>
-          <DriveHealthBlock reading={resources.disk_health} />
-        </div>
-        {resources.host && (
-          <div className="resource-details__cell">
-            <span className="resource-details__title">Equipo</span>
-            <p className="panel__text panel__text--dim resource-details__text">
-              {resources.host}
-              {resources.platform ? ` · ${resources.platform}` : ''}
-            </p>
-          </div>
         )}
       </div>
     </section>
@@ -808,219 +592,219 @@ function ResourcesPanel({ resources }: { resources: ScraperState['resources'] })
 }
 
 /**
- * Las temperaturas que el hardware quiso informar.
+ * Un anillo de porcentaje y su cifra al lado.
  *
- * Solo las que existen: hace falta que el kernel tenga cargados los módulos
- * (`coretemp`, `k10temp`, `nvme`…), y una máquina sin ellos no expone nada. Eso
- * es un hecho sobre esa máquina, no una falla, así que se dice y no se rellena.
- *
- * El color sale de los umbrales que informó el **driver**, nunca de números
- * elegidos acá: 85 °C es rutina en una GPU y una emergencia en un SSD, así que
- * un umbral inventado pintaría de rojo cosas que están bien. Sin umbral, sin
- * color.
+ * Una lectura que no se pudo tomar deja el anillo solo con la pista: un arco en
+ * cero diría "ocioso", que es otra cosa que "no se sabe".
  */
-function TemperaturesBlock({ reading }: { reading: TemperatureReading | undefined }) {
-  const rows = temperatureRows(reading)
-  if (!rows.length) {
-    return (
-      <p className="panel__text panel__text--dim resource-details__text">
-        Sin temperaturas: {reading?.reason ?? 'no disponibles'}.
-      </p>
-    )
-  }
+function RingMetric({ ring }: { ring: Ring }) {
+  const level: Level = ring.available ? levelOf(ring.percent) : 'ok'
+  const geometry = ring.available ? ringGeometry(ring.percent, 34) : null
+  const center = geometry && ring.percent !== null ? `${Math.round(ring.percent)}%` : '—'
   return (
-    <div className="datos datos--tight">
-      {rows.map((row) => {
-        const level = temperatureLevel(row.sensors[0])
-        return (
-          <Dato
-            key={row.component}
-            small
-            label={row.component}
-            value={formatCelsius(row.hottest)}
-            tone={level === 'ok' ? undefined : level}
-            hint={
-              row.sensors.length > 1
-                ? row.sensors
-                    .map((sensor) => `${sensor.label} ${formatCelsius(sensor.celsius)}`)
-                    .join(' · ')
-                : undefined
-            }
+    <div className={`ring-metric${ring.available ? '' : ' ring-metric--off'}`}>
+      <svg
+        className={`ring ring--${level}`}
+        width="88"
+        height="88"
+        viewBox="0 0 88 88"
+        role="img"
+        aria-label={`${ring.label}: ${geometry ? center : ring.value}`}
+      >
+        <circle className="ring__track" cx="44" cy="44" r="34" fill="none" strokeWidth="9" />
+        {geometry && geometry.filled > 0 && (
+          <circle
+            className="ring__fill"
+            cx="44"
+            cy="44"
+            r="34"
+            fill="none"
+            strokeWidth="9"
+            strokeLinecap="round"
+            strokeDasharray={`${geometry.filled} ${geometry.circumference}`}
+            transform="rotate(-90 44 44)"
           />
-        )
-      })}
+        )}
+        <text className="ring__text" x="44" y="49" textAnchor="middle">
+          {center}
+        </text>
+      </svg>
+      <div className="ring-metric__text">
+        <span className="ring-metric__label">{ring.label}</span>
+        <span className={`ring-metric__value num${ring.available ? '' : ' ring-metric__value--dim'}`}>
+          {ring.value}
+        </span>
+        {ring.hint && <span className="ring-metric__hint">{ring.hint}</span>}
+      </div>
+    </div>
+  )
+}
+
+/** Una fila etiqueta gris / valor de las columnas de Equipo. */
+function Kv({ label, children, dim }: { label: string; children: ReactNode; dim?: boolean }) {
+  return (
+    <div className="kv">
+      <span className="kv__label">{label}</span>
+      <span className={`kv__value${dim ? ' kv__value--dim' : ''}`}>{children}</span>
     </div>
   )
 }
 
 /**
- * El desgaste de los discos, cuando el contenedor puede preguntárselo.
+ * Las sesiones guardadas, una fila por plataforma configurada.
  *
- * Casi siempre ausente, y a propósito: leer el log SMART necesita acceso crudo
- * al disco, que el compose deja comentado para que sea una decisión y no un
- * efecto secundario. El motivo se muestra tal cual porque dice exactamente qué
- * habría que hacer.
+ * Se piden al montar la pestaña y no en cada pulso: cambian cuando alguien
+ * importa una en Ajustes, no mientras el scraper trabaja. Si la petición falla
+ * la columna no se dibuja — "Sin sesión" en todas sería afirmar algo que no se
+ * sabe.
  */
-function DriveHealthBlock({ reading }: { reading: DiskHealthReading | undefined }) {
-  if (!reading?.available || !reading.drives?.length) {
-    return (
-      <p className="panel__text panel__text--dim resource-details__text">
-        {capitalize(reading?.reason ?? 'no disponible')}.
-      </p>
-    )
-  }
+function SessionsColumn({ marketplaces }: { marketplaces: ConfigState['marketplaces'] }) {
+  const [sessions, setSessions] = useState<Record<string, SessionInfo> | null>(null)
+  // Leído una vez: describe archivos guardados, no es un reloj.
+  const [now] = useState(() => Date.now())
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchSessions(controller.signal)
+      .then(setSessions)
+      .catch(() => {
+        // Sin respuesta no hay columna; ver arriba.
+      })
+    return () => controller.abort()
+  }, [])
+
+  if (!sessions || marketplaces.length === 0) return null
   return (
-    <div className="meters">
-      {reading.drives.map((drive) => {
-        const level = driveLevel(drive)
+    <div className="machine__col">
+      <h4 className="machine__col-title">Sesiones</h4>
+      {marketplaces.map((marketplace) => {
+        const label = sessionLabel(marketplace.kind, sessions[marketplace.name], now)
         return (
-          <div className="meter-row" key={drive.device}>
-            <div className="meter-row__head">
-              <span className="meter-row__label">{drive.model || drive.device}</span>
-              <span
-                className={`meter-row__value num${level !== 'ok' ? ` meter-row__value--${level}` : ''}`}
-              >
-                {driveLifeSentence(drive)}
-              </span>
-            </div>
-            {drive.life_used !== null && (
-              <span
-                className={`meter meter--${level}`}
-                role="img"
-                aria-label={`${drive.model}: ${driveLifeSentence(drive)}`}
-              >
-                <span
-                  className="meter__fill"
-                  style={{ width: `${Math.min(100, Math.max(0, drive.life_used))}%` }}
-                />
+          <Kv label={specOf(marketplace.kind).label} dim={label.tone === 'dim'} key={marketplace.name}>
+            {label.tone === 'dim' ? (
+              label.text
+            ) : (
+              <span className={label.tone === 'ok' ? 'chip chip--ok' : 'badge badge--warn'}>
+                {label.text}
               </span>
             )}
-            <span className="meter-row__hint">
-              {[
-                drive.passed === null
-                  ? 'sin veredicto SMART'
-                  : drive.passed
-                    ? 'SMART correcto'
-                    : 'SMART en fallo',
-                drive.spare_available !== null
-                  ? `repuesto ${Math.round(drive.spare_available)}%`
-                  : '',
-                formatPowerOnHours(drive.power_on_hours) !== '—'
-                  ? `${formatPowerOnHours(drive.power_on_hours)} encendido`
-                  : '',
-                drive.celsius !== null ? formatCelsius(drive.celsius) : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
-          </div>
+          </Kv>
         )
       })}
     </div>
   )
 }
 
-/** Lo que el scraper hace en paralelo, un proceso por carril. */
-function LanesPanel({ lanes }: { lanes: NonNullable<ScraperState['scraping']['lanes']> }) {
-  return (
-    <section className="panel">
-      <h3 className="panel__title">Procesos en paralelo</h3>
-      <p className="panel__text">
-        {capitalize(countWord(lanes.length))} cosas a la vez, cada una con su propio navegador y
-        su propio perfil. Ninguna espera a la otra: si una falla o termina, el resto sigue.
-      </p>
-      <ul className="lanes">
-        {lanes.map((lane) => (
-          <li className="lane" key={lane.lane}>
-            <span className="lane__name">
-              {lane.marketplace === 'updates'
-                ? 'Revisión de publicaciones guardadas'
-                : lane.item || 'Búsqueda'}
-            </span>
-            <span className="lane__facts">
-              <span>
-                {lane.marketplace === 'updates'
-                  ? 'todas las plataformas'
-                  : platformLabel(lane.marketplace, null)}
-              </span>
-              <span className="lane__since">empezó {ago(lane.started_at)}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
+/**
+ * El equipo donde corre el scraper: tres anillos y tres columnas cortas.
+ *
+ * Del equipo, no del navegador que está mirando esto: son dos máquinas
+ * distintas en cuanto alguien abre la interfaz desde el teléfono. Los números
+ * salen de un muestreo que el backend hace en su propio hilo, así que abrir
+ * esta pestaña no mide nada — por eso el botón del recorte dice "volver a
+ * leer" y no "medir".
+ */
+function MachinePanel({
+  resources,
+  monitor,
+  marketplaces,
+  onRefresh,
+}: {
+  resources: ScraperState['resources']
+  monitor: Monitor
+  marketplaces: ConfigState['marketplaces']
+  onRefresh: () => void
+}) {
+  const ui = describeUi()
+  const backend = describeBackend(monitor.version)
+  const inventory = resources?.browsers
+  const count = inventory?.count ?? 0
+  // Los navegadores contados son solo los del scraper: los publican los hilos
+  // que los tienen abiertos, no se deducen mirando la máquina.
+  const lanes = (inventory?.detail ?? []).map((row) =>
+    row.lane === 'updates'
+      ? 'revisión'
+      : row.lane === 'track-preview'
+        ? 'vista previa de un seguimiento'
+        : row.lane === 'main'
+        ? 'búsqueda'
+        : platformLabel(row.lane, null),
   )
-}
-
-/** Qué está haciendo ahora, en una frase y cuatro datos. */
-function OverviewPanel({ state }: { state: ScraperState }) {
-  const phase = phaseLabel(state.phase.name, state.run_state)
-  const last = state.scraping.last
-  // La próxima búsqueda programada: la más cercana entre las que van a correr.
-  // Si ya está corriendo algo, eso es "ahora" y no hay que sumar.
-  const waiting = state.searches.filter((row) => row.enabled && !row.running)
-  const next = waiting
-    .map((row) => row.next_run)
-    .filter((iso): iso is string => Boolean(iso))
-    .sort()[0]
-  const due = waiting.some((row) => row.due_now || passed(row.next_run))
+  const over = resources
+    ? [capitalize(sampleAgeSentence(resources)), machineShort(resources.machine)]
+        .filter(Boolean)
+        .join(', ')
+    : ''
+  const cpuHeat = cpuTemperature(resources?.temperatures)
+  const gpu = gpuMetric(resources?.gpu)
 
   return (
-    <section className="panel">
-      <h3 className="panel__title">Estado general</h3>
-      <p className="panel__text">
-        {phaseSentence(state.phase, state.searches)} En este estado desde{' '}
-        {ago(state.phase.since)}
-        {state.phase.since ? ` (${formatDateTime(state.phase.since)})` : ''}.
-      </p>
-      <div className="datos">
-        <Dato
-          label="Fase"
-          value={phase.text}
-          tone={phase.tone === 'bad' ? 'up' : phase.tone === 'warn' ? 'warn' : undefined}
-        />
-        <Dato
-          label="Última ejecución"
-          value={ago(last?.finished_at)}
-          hint={
-            last
-              ? `${last.marketplace === 'updates' ? 'revisión de publicaciones' : last.item || 'búsqueda'} · ${OUTCOME_LABEL[last.outcome] ?? last.outcome}`
-              : 'todavía no ha terminado ninguna'
-          }
-        />
-        <Dato
-          label="Próxima búsqueda"
-          value={
-            state.active_count > 0
-              ? 'En curso'
-              : due
-                ? 'En cuanto toque'
-                : next
-                  ? capitalize(soon(next))
-                  : '—'
-          }
-          tone="amber"
-          hint={
-            state.active_count > 0
-              ? `${state.active_count} ejecutándose ahora`
-              : next
-                ? formatDateTime(next)
-                : 'sin programar'
-          }
-        />
-        <Dato
-          label="Búsquedas activas"
-          value={String(state.search_count)}
-          hint={
-            state.active_count > 0
-              ? `${state.active_count} ejecutándose ahora`
-              : 'ninguna ejecutándose ahora'
-          }
-        />
+    <section className="panel panel--wide machine">
+      <div className="notch">
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Volver a leer el estado"
+          title="Vuelve a pedir el estado al monitor. La muestra la toma el monitor en su propio hilo."
+          onClick={onRefresh}
+        >
+          <Icon name="refresh" />
+        </button>
+      </div>
+
+      <div className="machine__head">
+        {over && <span className="panel__over">{over}</span>}
+        <h3 className="panel__title">Uso del equipo</h3>
+      </div>
+
+      <div className="rings">
+        {ringsOf(resources).map((ring) => (
+          <RingMetric ring={ring} key={ring.label} />
+        ))}
+      </div>
+
+      <div className="machine__cols">
+        <div className="machine__col">
+          <h4 className="machine__col-title">Hardware</h4>
+          <Kv label="Navegadores del scraper" dim={count === 0}>
+            {count === 0 ? 'Ninguno abierto' : `${count}, ${lanes.join(' y ')}`}
+          </Kv>
+          {cpuHeat !== null && (
+            <Kv label="Temperatura del procesador">
+              <span className="num">{formatCelsius(cpuHeat)}</span>
+            </Kv>
+          )}
+          <Kv label="GPU" dim={!gpu.available}>
+            {gpu.available ? (
+              [gpu.value, gpu.hint].filter(Boolean).join(' · ')
+            ) : (
+              <span title={gpu.hint}>No disponible</span>
+            )}
+          </Kv>
+        </div>
+        <SessionsColumn marketplaces={marketplaces} />
+        {/* Dos números y ningún veredicto: la interfaz y el monitor son dos
+            imágenes de dos repos con dos historias de tags, así que "difieren"
+            no es por sí solo una falla. */}
+        <div className="machine__col">
+          <h4 className="machine__col-title">Versión</h4>
+          <Kv label="Monitor">
+            <span className="mono" title={backend.hint}>
+              {backend.label}
+            </span>
+          </Kv>
+          <Kv label="Interfaz">
+            <span className="mono" title={ui.hint}>
+              {ui.label}
+            </span>
+          </Kv>
+        </div>
       </div>
     </section>
   )
 }
+
+type Tab = 'actividad' | 'registro' | 'equipo'
 
 export function StatusView({
   state,
@@ -1033,66 +817,91 @@ export function StatusView({
   onOpenSearches,
   controls,
 }: StatusViewProps) {
+  // Local y no en la URL: es cómo se mira la pantalla, no un lugar al que se
+  // llega con un enlace. Volver a Estado abre Actividad, que es la pregunta
+  // por la que casi siempre se vuelve.
+  const [tab, setTab] = useState<Tab>('actividad')
+
   if (status === 'error' && error) {
     return <ErrorState error={error} onRetry={() => void refresh()} />
   }
   if (status === 'loading' || !state) return <SkeletonGrid count={2} />
 
-  const lanes = state.scraping.lanes ?? []
+  const errorCount = logs.records.filter((record) => record.levelno >= 40).length
+  const tabs: { id: Tab; label: string; extra?: ReactNode }[] = [
+    { id: 'actividad', label: 'Actividad' },
+    {
+      id: 'registro',
+      label: 'Registro',
+      extra:
+        errorCount > 0 ? (
+          <span className="status-tabs__count">
+            {errorCount === 1 ? '1 error' : `${errorCount} errores`}
+          </span>
+        ) : undefined,
+    },
+    { id: 'equipo', label: 'Equipo' },
+  ]
 
   return (
     <>
       <header className="page-head">
         <div className="page-head__text">
-          <h2 className="page-head__title">Estado del scraper</h2>
-          <p className="page-head__sub">
-            Lo que el monitor informa de sí mismo. Los recursos son de la máquina que corre el
-            scraper, no de este navegador.
-          </p>
+          <h2 className="page-head__title">Estado</h2>
         </div>
         <div className="page-head__tools">
           <MonitorActions monitor={monitor} config={config} />
         </div>
       </header>
 
-      <MonitorNotices monitor={monitor} />
+      {/* El aviso de "cambios sin cargar" lo da SyncBanner en Actividad, con
+          los dos IDs al lado; repetirlo aquí arriba era decirlo dos veces. */}
+      <MonitorNotices monitor={monitor} showPending={false} />
 
-      {/* Dos columnas: a la izquierda qué está haciendo, a la derecha con qué
-          (configuración, navegador, versión). Los recursos van debajo, a todo
-          el ancho —son demasiadas lecturas para una columna de 420 px—, y el
-          registro al final, también entero, porque una línea de log necesita
-          el ancho completo; los errores recientes se abren desde él, bajo
-          demanda, para que esta página no crezca con cada traza. */}
-      <div className="status-grid">
-        <div className="status-grid__main">
-          <OverviewPanel state={state} />
-          <SearchesPanel
-            state={state}
-            controls={controls}
-            config={config}
-            onOpenSearches={onOpenSearches}
-          />
-          <UpdatesPanel updates={state.updates} />
-          {lanes.length > 1 && <LanesPanel lanes={lanes} />}
-        </div>
-
-        <div className="status-grid__side">
-          <ConfigSyncPanel state={state} />
-          {monitor.vncEnabled && <BrowserViewPanel resources={state.resources} />}
-          <VersionsPanel monitor={monitor} />
-        </div>
+      <div className="segmented status-tabs" role="tablist" aria-label="Vistas de estado">
+        {tabs.map((entry) => (
+          <button
+            type="button"
+            role="tab"
+            id={`estado-tab-${entry.id}`}
+            aria-controls={`estado-panel-${entry.id}`}
+            aria-selected={tab === entry.id}
+            className={`segmented__item${tab === entry.id ? ' is-on' : ''}`}
+            onClick={() => setTab(entry.id)}
+            key={entry.id}
+          >
+            {entry.label}
+            {entry.extra}
+          </button>
+        ))}
       </div>
 
-      <ResourcesPanel resources={state.resources} />
+      <div
+        className="status-pane"
+        role="tabpanel"
+        id={`estado-panel-${tab}`}
+        aria-labelledby={`estado-tab-${tab}`}
+      >
+        {tab === 'actividad' && (
+          <>
+            <SyncBanner state={state} />
+            <NowPanel state={state} controls={controls} vncEnabled={monitor.vncEnabled} />
+            <SearchesPanel state={state} controls={controls} onOpenSearches={onOpenSearches} />
+            <UpdatesPanel updates={state.updates} />
+          </>
+        )}
 
-      <LogConsole logs={logs} />
+        {tab === 'registro' && <LogConsole logs={logs} />}
 
-      <ConfigViewer
-        saved={config.file?.content ?? null}
-        savedPath={state.config.files[state.config.files.length - 1] ?? null}
-        loaded={state.config.effective}
-        stale={state.config.status === 'stale'}
-      />
+        {tab === 'equipo' && (
+          <MachinePanel
+            resources={state.resources}
+            monitor={monitor}
+            marketplaces={config.marketplaces}
+            onRefresh={() => void refresh()}
+          />
+        )}
+      </div>
     </>
   )
 }

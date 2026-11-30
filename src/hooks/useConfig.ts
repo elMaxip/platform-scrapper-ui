@@ -25,6 +25,7 @@ import {
   parallelMarketplacesContent,
   pricePatternSetContent,
   pricePatternSetUsage,
+  aiServiceUsage,
   readConfig,
   regionContent,
   regionUsage,
@@ -98,6 +99,24 @@ export interface ConfigState extends ConfigModel {
   /** When a notification goes out, and how much of the listing it carries. */
   saveAlerts: (draft: AlertsDraft) => Promise<SaveOutcome>
   /**
+   * Several rewrites in a row, each one over the file the previous one left.
+   *
+   * What the global "Guardar cambios" of Ajustes calls. Every rewrite splices
+   * over the line ranges the server scanned, and a write moves them, so two
+   * `save*` calls from the same render would compute the second one against
+   * stale ranges and a stale `base_mtime` — a conflict at best, lines spliced
+   * into the wrong place at worst. Each step gets the model of the file as it is
+   * on disk after the step before it.
+   *
+   * Stops at the first refusal, and the error says which steps (by `labels`)
+   * did get written: what is on disk is then half the change, and the screen
+   * shows the other half still pending.
+   */
+  saveSteps: (
+    steps: Array<(model: ConfigModel) => Rewrite>,
+    labels?: string[],
+  ) => Promise<SaveOutcome>
+  /**
    * Save a region the user has defined, or rename one.
    *
    * A rename is carried through to every search that names the region, because
@@ -130,6 +149,8 @@ export interface ConfigState extends ConfigModel {
   deleteUser: (name: string) => Promise<SaveOutcome>
   saveAiService: (draft: AiServiceDraft, originalName: string | null) => Promise<SaveOutcome>
   deleteAiService: (name: string) => Promise<SaveOutcome>
+  /** Which searches pick an AI service, by search name. */
+  aiServiceUsage: (name: string) => string[]
   /** Move every leftover per-platform default down into the searches. */
   migrateLegacy: () => Promise<SaveOutcome>
 }
@@ -251,6 +272,54 @@ export function useConfig(): ConfigState {
     [model, commit],
   )
 
+  const saveSteps = useCallback(
+    async (
+      steps: Array<(model: ConfigModel) => Rewrite>,
+      labels: string[] = [],
+    ): Promise<SaveOutcome> => {
+      if (!file) return { ok: false, error: 'La configuración todavía no está cargada.' }
+      let current = file
+      let done = 0
+      const failure = (error: string): SaveOutcome => {
+        const saved = labels.slice(0, done)
+        return {
+          ok: false,
+          error: saved.length
+            ? `${error} Se alcanzó a guardar: ${saved.join(', ')}; lo demás sigue sin guardar.`
+            : error,
+        }
+      }
+      try {
+        for (const step of steps) {
+          const rewrite = step(readConfig(current))
+          if (!rewrite.ok) return failure(rewrite.error)
+          const result = await saveConfigFile(rewrite.content, current.mtime)
+          if (!result.ok) {
+            if (result.conflict) await load()
+            return failure(
+              result.conflict
+                ? 'Alguien más modificó el archivo de configuración mientras editabas. Se recargó: revisa y vuelve a guardar.'
+                : (result.error ?? 'No se pudo guardar la configuración.'),
+            )
+          }
+          done += 1
+          // Re-read rather than patch `current` with the new mtime: the next
+          // step needs the server's own scan of the sections, line ranges and
+          // parsed fields, which only the server can give.
+          current = await fetchConfigFile()
+          setFile(current)
+        }
+        return { ok: true }
+      } catch (caught) {
+        if (done > 0) await load()
+        return failure(
+          caught instanceof Error ? caught.message : 'No se pudo guardar la configuración.',
+        )
+      }
+    },
+    [file, load],
+  )
+
   const saveRegion = useCallback(
     (draft: RegionDraft, originalName: string | null) =>
       commit(regionContent(model, draft, originalName)),
@@ -362,6 +431,7 @@ export function useConfig(): ConfigState {
     saveParallelMarketplaces,
     saveLiveEdits,
     saveAlerts,
+    saveSteps,
     saveRegion,
     deleteRegion,
     regionUsage: useCallback((name: string) => regionUsage(model, name), [model]),
@@ -375,6 +445,7 @@ export function useConfig(): ConfigState {
     deleteUser,
     saveAiService,
     deleteAiService,
+    aiServiceUsage: useCallback((name: string) => aiServiceUsage(model, name), [model]),
     migrateLegacy,
   }
 }

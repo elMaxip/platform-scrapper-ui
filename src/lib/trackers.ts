@@ -308,6 +308,15 @@ export interface Analysis {
   usable: boolean
   price_value: number | null
   strategies: string[]
+  /**
+   * Si lo que se ve salió del navegador que el monitor abre cuando la petición
+   * simple no alcanza (una página armada con JavaScript, una tienda que rechaza
+   * lo que no es un navegador). Opcionales: una imagen del monitor anterior a
+   * esto no los manda, y ausente se lee como "no".
+   */
+  rendered?: boolean
+  /** Si se llegó a intentar con el navegador, aunque no haya servido. */
+  browser_tried?: boolean
 }
 
 /** Cómo se llama en pantalla cada cosa que el extractor busca. */

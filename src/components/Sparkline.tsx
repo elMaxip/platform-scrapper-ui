@@ -34,7 +34,9 @@ interface Size {
 
 const SIZES: Record<'card' | 'detail', Size> = {
   card: { height: 32, fallbackWidth: 248 },
-  detail: { height: 96, fallbackWidth: 755 },
+  // The detail chart is the lit panel's whole body in the design, so it gets
+  // the height to show a small move as a step and not as a ripple.
+  detail: { height: 180, fallbackWidth: 755 },
 }
 
 /**
@@ -158,7 +160,9 @@ export function Sparkline({ points, currency = '', variant = 'card', until }: Sp
               </span>
               {timed && (
                 <span className="sparkline__tip-when">
-                  {formatDateTime(new Date(hover.sample.at).toISOString())}
+                  {/* The step's date is when that price took effect, hence
+                      "desde": it held from then until the next step. */}
+                  {`desde el ${formatDateTime(new Date(hover.sample.at).toISOString())}`}
                 </span>
               )}
             </div>

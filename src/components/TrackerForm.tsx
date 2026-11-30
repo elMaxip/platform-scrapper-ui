@@ -13,20 +13,23 @@
 // la siguiente.
 
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { analyzeTrackedPage } from '../api/config'
 import type { Analysis, TrackerDraft } from '../lib/trackers'
+import { availabilityText, trackerSite } from '../lib/trackerList'
 import {
   FIELD_LABELS,
   SOURCE_LABELS,
   URL_HINT,
   emptyTracker,
   looksLikeUrl,
-  savedPagePath,
   sourcesOf,
   suggestName,
   validateTracker,
 } from '../lib/trackers'
 import { ChipSelect, Combobox, Field, TextInput } from './form'
+import { Icon } from './icons'
+import { SafeImage } from './SafeImage'
 
 interface TrackerFormProps {
   /** Editing an existing one, or null to create. */
@@ -35,12 +38,78 @@ interface TrackerFormProps {
   taken: string[]
   /** Group names other trackers already use, offered as suggestions. */
   groups: string[]
+  /** Every tracker, to say how many already share the chosen group. */
+  trackers: TrackerDraft[]
   /** Names from `[user.*]`, the only valid targets for `notify`. */
   users: string[]
   saving: boolean
   error: string | null
   onSubmit: (draft: TrackerDraft) => void
   onCancel: () => void
+}
+
+/**
+ * Lo que se detectó, como se va a ver: foto, título, precio, stock.
+ *
+ * Va encima de la tabla de procedencias y no en su lugar: esto contesta "¿es
+ * el producto correcto?" de un vistazo, la tabla contesta "¿de dónde salió
+ * cada dato?" y es donde se marca lo que está mal.
+ */
+function Detected({ analysis }: { analysis: Analysis }) {
+  const value = (field: string) =>
+    analysis.fields.find((row) => row.field === field)?.value?.trim() ?? ''
+  const title = value('title')
+  const price = value('price')
+  const stock = value('stock')
+  const availability = value('availability')
+  const image = value('image')
+  return (
+    <div className="panel panel--lit tracker-detected">
+      <span className="tracker-detected__photo">
+        <SafeImage src={image || undefined} alt="" />
+      </span>
+      <div className="tracker-detected__text">
+        <div>
+          <span className="panel__over">
+            {trackerSite(analysis.url)}, leída {analysis.rendered ? 'con el navegador ' : ''}hace un
+            momento
+          </span>
+          <h3 className="tracker-detected__title">{title || 'Sin título detectado'}</h3>
+        </div>
+        <div className="tracker-detected__stats">
+          <div className="tracker-detected__stat">
+            <span className="tracker-detected__label">Precio</span>
+            <b className="num tracker-detected__price">{price || 'No se detectó'}</b>
+          </div>
+          {stock && (
+            <div className="tracker-detected__stat">
+              <span className="tracker-detected__label">Stock</span>
+              <b>{stock}</b>
+            </div>
+          )}
+          {availability && (
+            <div className="tracker-detected__stat">
+              <span className="tracker-detected__label">Disponibilidad</span>
+              <b>{availabilityText(availability)}</b>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Una sección del formulario: a la izquierda qué es, a la derecha el panel. */
+function Section({ title, text, children }: { title: string; text: ReactNode; children: ReactNode }) {
+  return (
+    <section className="tracker-sec">
+      <div className="tracker-sec__l">
+        <h3 className="tracker-sec__title">{title}</h3>
+        <div className="tracker-sec__text">{text}</div>
+      </div>
+      <div className="tracker-sec__r">{children}</div>
+    </section>
+  )
 }
 
 /** Lo que se encontró, campo por campo, con su procedencia. */
@@ -89,13 +158,7 @@ function Findings({
 
       {missing.length > 0 && (
         <p className="form-note">
-          No se detectó: {missing.map((row) => FIELD_LABELS[row.field] ?? row.field).join(', ')}.{' '}
-          {missing.some((row) => row.field === 'stock') && (
-            <>
-              La mayoría de las páginas no publica stock, así que eso es lo normal — y significa
-              que el aviso por stock mínimo no se va a disparar nunca en esta página.
-            </>
-          )}
+          No se detectó: {missing.map((row) => FIELD_LABELS[row.field] ?? row.field).join(', ')}.
         </p>
       )}
     </div>
@@ -106,6 +169,7 @@ export function TrackerForm({
   initial,
   taken,
   groups,
+  trackers,
   users,
   saving,
   error,
@@ -168,6 +232,17 @@ export function TrackerForm({
   }
 
   const retrySources = analysis ? sourcesOf(analysis.fields, wrong) : []
+  // Una página que se leyó bien y no publica stock no va a disparar nunca el
+  // aviso de stock mínimo: el campo se apaga para decirlo, salvo que ya traiga
+  // un valor (editar uno viejo), que tiene que poder borrarse.
+  const noStock =
+    analysis?.ok === true &&
+    !analysis.fields.some((row) => row.field === 'stock' && row.value) &&
+    !draft.min_stock.trim()
+  const group = draft.group.trim()
+  const groupMates = group
+    ? trackers.filter((entry) => entry.group.trim() === group && entry.name !== initial?.name).length
+    : 0
 
   return (
     <>
@@ -178,192 +253,187 @@ export function TrackerForm({
       )}
 
       <form
-        className="form"
+        className="tracker-form"
         onSubmit={(event) => {
           event.preventDefault()
           submit()
         }}
       >
-        {/* Paso 1: la dirección. Tres paneles numerados, como en el diseño:
-            la dirección, lo que se detectó y el seguimiento — los dos últimos
-            aparecen recién cuando hay con qué llenarlos. */}
-        <fieldset className="form-group">
-          <legend className="form-group__title">1. La dirección</legend>
-          <p className="panel__text">
-            La página del producto. Se relee en la misma revisión periódica que todo lo demás,
-            así que un cambio de precio llega por el mismo canal que el de una publicación de
-            Facebook. También sirve una página guardada en tu pc (
-            <code>file:///C:/…/pagina.html</code>): es la forma de probar el seguimiento sin
-            esperar a que una tienda cambie algo.
-          </p>
-        <div className="form-grid">
-          <Field label="Dirección de la página" wide>
-            <TextInput
-              value={draft.url}
-              onChange={(value) => {
-                set('url', value)
-                // La dirección cambió: lo que se había analizado ya no es de
-                // esta página, y dejarlo en pantalla sería mostrar los datos de
-                // otro producto junto al nuevo enlace.
-                setAnalysis(null)
-                setConfirmed(initial !== null && value.trim() === initial.url)
-              }}
-              placeholder="https://www.lider.cl/catalogo/producto/…"
-            />
-            {savedPagePath(draft.url) && (
-              <p className="form-note">
-                Página guardada en el disco. La lee el proceso del monitor, así que el archivo
-                tiene que estar en <strong>esa</strong> máquina — si el monitor corre en un
-                contenedor, una ruta de Windows no existe ahí dentro.
-              </p>
-            )}
-          </Field>
-        </div>
-
-        {/* Paso 2: analizar. */}
-        <div className="form-actions form-actions--start">
-          <button
-            type="button"
-            className="btn"
-            disabled={analyzing || saving || !draft.url.trim()}
-            onClick={() => void analyze()}
-          >
-            {analyzing ? 'Analizando…' : 'Analizar página'}
-          </button>
-          {analysis?.strategies.length ? (
-            <span className="form-note">
-              Leída con: {analysis.strategies.map((name) => SOURCE_LABELS[name]?.label ?? name).join(', ')}.
-            </span>
-          ) : null}
-        </div>
-
-        {analysisError && (
-          <div className="form-error" role="alert">
-            {analysisError}
-          </div>
-        )}
-
-        </fieldset>
-
-        {analysis && !analysis.ok && (
-          <p className="form-note">
-            {analysis.reason === 'blocked' ? (
-              <>
-                La tienda respondió con una verificación de robot en vez de con la página. Le
-                pasa a Lider y a Mercado Libre con una petición simple como esta.
-              </>
-            ) : (
-              <>
-                No se pudo traer la página. Puede que necesite un navegador para armarse.
-              </>
-            )}{' '}
-            <strong>Eso no impide crear el seguimiento</strong>: al crearlo, el monitor la lee
-            con el navegador de verdad —el mismo que usa para scrapear, con su sesión y su
-            JavaScript—, que es justamente lo que esta vista previa no tiene. Lo único que se
-            pierde es poder mostrarte antes lo que va a encontrar.
-          </p>
-        )}
-
-        {analysis?.ok && (
-          <fieldset className="form-group">
-            {/* Paso 2: revisar y, si algo está mal, reintentar. */}
-            <legend className="form-group__title">2. Lo que se detectó</legend>
-            <p className="panel__text">
-              Revisa que sea el producto correcto. Si algo está mal, márcalo y vuelve a intentar:
-              se descarta esa forma de leer la página y habla la siguiente. Un seguimiento sin
-              precio legible se queda ahí pareciendo que funciona y no nota nunca una baja.
-            </p>
-            <Findings analysis={analysis} wrong={wrong} onToggle={(field) =>
-              setWrong((current) =>
-                current.includes(field)
-                  ? current.filter((name) => name !== field)
-                  : [...current, field],
-              )
-            } />
-
-            {!analysis.usable && (
-              <p className="form-note">
-                Falta el título o el precio, o el precio no se puede leer como número. Un
-                seguimiento sin precio legible se queda ahí pareciendo que funciona y no nota
-                nunca una baja, así que conviene reintentar antes de crearlo.
-              </p>
-            )}
-
-            <div className="form-actions form-actions--start">
+        {/* Tres secciones, como en el diseño: la dirección, lo que se detectó
+            y el seguimiento — las dos últimas aparecen recién cuando hay con
+            qué llenarlas. */}
+        <Section
+          title="La dirección"
+          text={
+            <>
+              La página de un producto que quieres vigilar, aunque ninguna búsqueda la encuentre.
+              Puede ser una tienda o un archivo .html guardado donde corre el monitor.
+            </>
+          }
+        >
+          <div className="panel tracker-sec__panel">
+            <div className="tracker-url">
+              <Field label="Dirección de la página" wide>
+                <TextInput
+                  value={draft.url}
+                  onChange={(value) => {
+                    set('url', value)
+                    // La dirección cambió: lo que se había analizado ya no es de
+                    // esta página, y dejarlo en pantalla sería mostrar los datos de
+                    // otro producto junto al nuevo enlace.
+                    setAnalysis(null)
+                    setConfirmed(initial !== null && value.trim() === initial.url)
+                  }}
+                  placeholder="https://www.lider.cl/catalogo/producto/…"
+                />
+              </Field>
               <button
                 type="button"
                 className="btn"
-                disabled={analyzing || saving || retrySources.length === 0}
-                onClick={() => void analyze(retrySources)}
-                title={
-                  retrySources.length === 0
-                    ? 'Marca primero qué campo está mal'
-                    : `Se descartará: ${retrySources.join(', ')}`
-                }
+                disabled={analyzing || saving || !draft.url.trim()}
+                onClick={() => void analyze()}
               >
-                Reintentar extracción
+                <Icon name="refresh" size={16} />
+                {analyzing ? 'Analizando…' : analysis ? 'Analizar de nuevo' : 'Analizar página'}
               </button>
-              {retrySources.length > 0 && (
-                <span className="form-note">
-                  Se descartará{' '}
-                  {retrySources.map((name) => SOURCE_LABELS[name]?.label ?? name).join(', ')} y
-                  hablará la siguiente estrategia.
-                </span>
-              )}
             </div>
-          </fieldset>
+            <p className="tracker-hint">
+              La lee el monitor, no este navegador: se abre una vez ahora y después la relee la
+              revisión de publicaciones guardadas.
+            </p>
+            {analysisError && (
+              <div className="form-error" role="alert">
+                {analysisError}
+              </div>
+            )}
+            {analysis && !analysis.ok && (
+              <p className="form-note">
+                {/* Con browser_tried el monitor ya probó con un navegador: decir
+                    "puede que necesite uno" sería sugerir lo que ya falló. */}
+                {analysis.reason === 'blocked'
+                  ? analysis.browser_tried
+                    ? 'La tienda respondió con una verificación de robot, también al navegador del monitor.'
+                    : 'La tienda respondió con una verificación de robot en vez de con la página.'
+                  : analysis.browser_tried
+                    ? 'No se pudo traer la página, ni con una petición simple ni con el navegador del monitor.'
+                    : 'No se pudo traer la página. Puede que necesite un navegador para armarse.'}{' '}
+                <strong>Eso no impide crear el seguimiento</strong>: al crearlo, el monitor la lee
+                con el navegador con el que scrapea, con su sesión. Lo único que se pierde es poder
+                mostrarte antes lo que va a encontrar.
+              </p>
+            )}
+          </div>
+        </Section>
+
+        {analysis?.ok && (
+          <Section
+            title="Lo que se detectó"
+            text={
+              <>
+                Revisa que sea el producto correcto antes de crearlo. Si algo no aparece es porque
+                la página no lo publica.
+              </>
+            }
+          >
+            <Detected analysis={analysis} />
+            <div className="panel tracker-sec__panel">
+              <Findings
+                analysis={analysis}
+                wrong={wrong}
+                onToggle={(field) =>
+                  setWrong((current) =>
+                    current.includes(field)
+                      ? current.filter((name) => name !== field)
+                      : [...current, field],
+                  )
+                }
+              />
+
+              {!analysis.usable && (
+                <p className="form-note">
+                  Falta el título o el precio, o el precio no se puede leer como número. Un
+                  seguimiento sin precio legible se queda ahí pareciendo que funciona y no nota
+                  nunca una baja, así que conviene reintentar antes de crearlo.
+                </p>
+              )}
+
+              <div className="form-actions form-actions--start">
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={analyzing || saving || retrySources.length === 0}
+                  onClick={() => void analyze(retrySources)}
+                  title={
+                    retrySources.length === 0
+                      ? 'Marca primero qué campo está mal'
+                      : `Se descartará: ${retrySources.join(', ')}`
+                  }
+                >
+                  Reintentar extracción
+                </button>
+              </div>
+            </div>
+          </Section>
         )}
 
-        {/* Paso 3: los ajustes y el botón de crear. */}
         {confirmed && (
-          <fieldset className="form-group">
-            <legend className="form-group__title">3. El seguimiento</legend>
-            <p className="panel__text">
-              Cómo se llama, con quién se agrupa y cuándo avisa. El nombre no se puede cambiar
-              después: es como aparece en los resultados y en el log.
-            </p>
-            <div className="form-grid">
-              <Field
-                label="Nombre"
-                hint={
-                  initial
-                    ? 'No se puede cambiar: es como aparece en los resultados y en el log.'
-                    : 'Como lo verás en los resultados. Sin espacios, y distinto de cualquier búsqueda o grupo.'
-                }
-              >
-                <TextInput
-                  value={draft.name}
-                  onChange={(value) => set('name', value)}
-                  placeholder="ps5-slim-lider"
-                  disabled={initial !== null}
-                />
-              </Field>
-              <Field
-                label="Grupo"
-                hint="Seguimientos con el mismo grupo se muestran juntos en Resultados, y los avisos dicen este nombre. Vacío es una tarjeta sola."
-              >
-                <Combobox
-                  value={draft.group}
-                  onChange={(value) => set('group', value)}
-                  options={groups}
-                  placeholder="ps5"
-                />
-              </Field>
-              <Field
-                label="Stock mínimo"
-                hint="Avisa cuando quede menos que esto. Solo si la tienda publica stock; si no, calla en vez de dispararse en cero."
-              >
-                <TextInput
-                  value={draft.min_stock}
-                  onChange={(value) => set('min_stock', value)}
-                  placeholder="3"
-                />
-              </Field>
+          <Section
+            title="El seguimiento"
+            text="Cómo se llama, con qué otros se muestra y cuándo avisa."
+          >
+            <div className="panel tracker-sec__panel">
+              <div className="tracker-fields">
+                <Field
+                  label="Nombre"
+                  hint={
+                    initial
+                      ? 'No se puede cambiar.'
+                      : 'Salió de la dirección. No se puede cambiar después.'
+                  }
+                >
+                  <TextInput
+                    value={draft.name}
+                    onChange={(value) => set('name', value)}
+                    placeholder="ps5-slim-lider"
+                    disabled={initial !== null}
+                  />
+                </Field>
+                <Field
+                  label="Grupo (opcional)"
+                  hint={
+                    groupMates > 0
+                      ? `Elige uno existente o escribe uno nuevo. Se muestra junto a ${groupMates === 1 ? 'el otro' : `los otros ${groupMates}`} de este grupo, y los avisos dicen este nombre.`
+                      : 'Elige uno existente o escribe uno nuevo.'
+                  }
+                >
+                  <Combobox
+                    value={draft.group}
+                    onChange={(value) => set('group', value)}
+                    options={groups}
+                    placeholder="ps5"
+                  />
+                </Field>
+                <Field
+                  label="Stock mínimo"
+                  hint={
+                    noStock
+                      ? 'Esta página no publica unidades, así que no avisaría nunca.'
+                      : 'Avisa cuando quede menos que esto.'
+                  }
+                >
+                  <TextInput
+                    value={draft.min_stock}
+                    onChange={(value) => set('min_stock', value)}
+                    placeholder="3"
+                    disabled={noStock}
+                  />
+                </Field>
+              </div>
               <Field
                 label="Notificar a"
                 hint={
                   users.length
-                    ? 'A quién le llega la baja de precio o el stock bajo. Sin nadie marcado se avisa a todos.'
+                    ? 'Avisa las bajadas de precio y el stock bajo.'
                     : 'Todavía no hay usuarios: se seguirá la página igual, sin avisarle a nadie.'
                 }
               >
@@ -374,21 +444,28 @@ export function TrackerForm({
                 />
               </Field>
             </div>
-          </fieldset>
+          </Section>
         )}
 
-        <div className="form-actions">
-          <button type="button" className="btn" disabled={saving} onClick={onCancel}>
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            className="btn btn--primary"
-            disabled={saving || !confirmed}
-            title={confirmed ? undefined : 'Analiza la página primero'}
-          >
-            {saving ? 'Guardando…' : initial ? 'Guardar seguimiento' : 'Crear seguimiento'}
-          </button>
+        <div className="tracker-savebar" role="region" aria-label="Guardar seguimiento">
+          <span className="tracker-savebar__text">
+            Se guarda en config.toml como{' '}
+            <span className="tracker-savebar__mono">[track.{draft.name.trim() || '…'}]</span>.
+          </span>
+          <div className="tracker-savebar__actions">
+            <button type="button" className="btn" disabled={saving} onClick={onCancel}>
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="btn btn--primary"
+              disabled={saving || !confirmed}
+              title={confirmed ? undefined : 'Analiza la página primero'}
+            >
+              <Icon name="check" size={16} />
+              {saving ? 'Guardando…' : initial ? 'Guardar seguimiento' : 'Crear seguimiento'}
+            </button>
+          </div>
         </div>
       </form>
     </>

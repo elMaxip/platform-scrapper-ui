@@ -16,18 +16,28 @@ import {
   providerSpec,
   validateAiService,
 } from '../lib/aiServices'
-import { Field, Select, TextInput } from './form'
+import { DurationInput, Field, TextInput } from './form'
+import { AddButton, EntityRow, ErrorAlert, Segmented, SettingsSection, SwitchOption } from './SettingsSection'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Modal } from './Modal'
+import { usageLabel } from '../lib/settingsLabels'
 
 interface AiServicesPanelProps {
   services: AiServiceDraft[]
   saving: boolean
+  /** Which searches pick a service, so its row can say how many. */
+  usageOf: (name: string) => string[]
   onSave: (draft: AiServiceDraft, originalName: string | null) => Promise<string | null>
   onDelete: (name: string) => Promise<string | null>
 }
 
-export function AiServicesPanel({ services, saving, onSave, onDelete }: AiServicesPanelProps) {
+export function AiServicesPanel({
+  services,
+  saving,
+  usageOf,
+  onSave,
+  onDelete,
+}: AiServicesPanelProps) {
   const [editing, setEditing] = useState<{
     draft: AiServiceDraft
     original: string | null
@@ -67,60 +77,45 @@ export function AiServicesPanel({ services, saving, onSave, onDelete }: AiServic
   )
 
   return (
-    <>
-      {error && (
-        <div className="form-error" role="alert">
-          {error}
-        </div>
-      )}
-
-      {services.length === 0 ? (
-        <p className="form-note">
-          Sin servicios de IA el monitor guarda y notifica todo lo que pase los filtros, sin
-          evaluarlo ni ponerle nota.
-        </p>
-      ) : (
-        <ul className="entity-list">
-          {services.map((service) => (
-            <li className="entity-row" key={service.name}>
-              <span className="entity-row__name">{service.name}</span>
-              <span className="entity-row__fact">
-                {aiServiceSummary(service)}
-                {service.enabled ? '' : ' · desactivado'}
-              </span>
-              <div className="entity-row__tools">
-                <button
-                  type="button"
-                  className="btn btn--small"
-                  onClick={() => setEditing({ draft: service, original: service.name })}
-                >
-                  Editar
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--small btn--danger-ghost"
-                  onClick={() => setPendingDelete(service.name)}
-                >
-                  Eliminar
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <div className="form-actions form-actions--start">
-        <button
-          type="button"
-          className="btn"
+    <SettingsSection
+      title="Servicios de IA"
+      description="Proveedor, modelo y credenciales. Cada búsqueda elige cuáles usar. Las API keys se guardan enmascaradas."
+      action={
+        <AddButton
+          label="Nuevo servicio"
+          disabled={saving}
           onClick={() => {
             setError(null)
             setEditing({ draft: emptyAiService(), original: null })
           }}
-        >
-          Nuevo servicio
-        </button>
-      </div>
+        />
+      }
+    >
+      <ErrorAlert error={error} />
+
+      {services.length === 0 ? (
+        <div className="panel">
+          <p className="panel__text panel__text--dim set-empty">
+            Sin servicios de IA el monitor guarda y notifica todo lo que pase los filtros, sin
+            evaluarlo ni ponerle nota.
+          </p>
+        </div>
+      ) : (
+        <ul className="panel set-list">
+          {services.map((service) => (
+            <EntityRow
+              key={service.name}
+              name={service.name}
+              summary={aiServiceSummary(service)}
+              usage={service.enabled ? usageLabel(usageOf(service.name).length) : 'Desactivado'}
+              usageMuted={!service.enabled || usageOf(service.name).length === 0}
+              disabled={saving}
+              onOpen={() => setEditing({ draft: service, original: service.name })}
+              onDelete={() => setPendingDelete(service.name)}
+            />
+          ))}
+        </ul>
+      )}
 
       {editor}
 
@@ -139,7 +134,54 @@ export function AiServicesPanel({ services, saving, onSave, onDelete }: AiServic
           onCancel={() => !saving && setPendingDelete(null)}
         />
       )}
-    </>
+    </SettingsSection>
+  )
+}
+
+/**
+ * Crear un servicio desde el formulario de una búsqueda, sin pasar por
+ * Ajustes. Igual que `NewUserModal`: el mismo modal y el nombre de vuelta.
+ */
+export function NewAiServiceModal({
+  taken,
+  onSave,
+  onCreated,
+  onClose,
+}: {
+  taken: string[]
+  onSave: (draft: AiServiceDraft) => Promise<string | null>
+  onCreated: (name: string) => void
+  onClose: () => void
+}) {
+  const [draft, setDraft] = useState<AiServiceDraft>(emptyAiService)
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  async function submit() {
+    const problem = validateAiService(draft, taken)
+    if (problem) {
+      setError(problem)
+      return
+    }
+    setSaving(true)
+    const failure = await onSave(draft)
+    setSaving(false)
+    setError(failure)
+    if (!failure) {
+      onCreated(draft.name.trim())
+      onClose()
+    }
+  }
+
+  return (
+    <AiServiceEditor
+      editing={{ draft, original: null }}
+      error={error}
+      saving={saving}
+      onChange={setDraft}
+      onSubmit={() => void submit()}
+      onClose={onClose}
+    />
   )
 }
 
@@ -181,7 +223,7 @@ function AiServiceEditor({
             className="btn btn--primary"
             disabled={saving}
           >
-            {saving ? 'Guardando…' : 'Guardar servicio'}
+            {saving ? 'Guardando…' : editing.original ? 'Guardar servicio' : 'Crear servicio'}
           </button>
         </>
       }
@@ -205,7 +247,7 @@ function AiServiceEditor({
             hint={
               editing.original
                 ? 'No se puede cambiar: las búsquedas se refieren a este nombre.'
-                : 'Como lo verás al elegir el servicio en una búsqueda.'
+                : 'Las búsquedas lo eligen por este nombre.'
             }
           >
             <TextInput
@@ -215,17 +257,22 @@ function AiServiceEditor({
               disabled={editing.original !== null}
             />
           </Field>
-          <Field label="Proveedor" hint={spec.hint}>
-            <Select
-              value={draft.provider}
-              onChange={(value) => set('provider', value)}
-              choices={PROVIDER_CHOICES}
-            />
-          </Field>
-          <Field
-            label="Modelo"
-            hint={`En blanco usa ${spec.defaultModel}.`}
-          >
+        </div>
+
+        {/* Pocas opciones y excluyentes: a la vista todas, como en el diseño,
+            en vez de escondidas en un desplegable. */}
+        <div className="form-field">
+          <span className="form-field__label">Proveedor</span>
+          <Segmented
+            label="Proveedor"
+            value={spec.id}
+            choices={PROVIDER_CHOICES.map((choice) => [choice.value, choice.label] as const)}
+            onChange={(value) => set('provider', value)}
+          />
+        </div>
+
+        <div className="form-grid">
+          <Field label="Modelo">
             <TextInput
               value={draft.model}
               onChange={(value) => set('model', value)}
@@ -233,7 +280,7 @@ function AiServiceEditor({
             />
           </Field>
           {spec.needsApiKey && (
-            <Field label="API key" hint="Se guarda enmascarada: el navegador nunca la vuelve a ver.">
+            <Field label="API key" hint="Se guarda enmascarada: el navegador no la vuelve a ver.">
               <TextInput
                 value={draft.api_key}
                 onChange={(value) => set('api_key', value)}
@@ -241,44 +288,60 @@ function AiServiceEditor({
               />
             </Field>
           )}
-          <Field
-            label="Dirección del servicio"
-            hint={
-              spec.needsBaseUrl
-                ? 'Obligatoria: dónde está corriendo el modelo.'
-                : 'Solo si usas un proxy o una API compatible en otra dirección.'
-            }
-          >
-            <TextInput
-              value={draft.base_url}
-              onChange={(value) => set('base_url', value)}
-              placeholder={spec.needsBaseUrl ? 'http://localhost:11434/v1' : ''}
-            />
-          </Field>
-          <Field label="Tiempo de espera" hint="Segundos antes de darse por vencido.">
-            <TextInput
-              value={draft.timeout}
-              onChange={(value) => set('timeout', value)}
-              placeholder="60"
-            />
-          </Field>
-          <Field label="Reintentos" hint="Cuántas veces reintentar si el servicio falla.">
-            <TextInput
-              value={draft.max_retries}
-              onChange={(value) => set('max_retries', value)}
-              placeholder="10"
-            />
-          </Field>
+          {/* Obligatoria para un modelo local, así que ahí no se esconde. */}
+          {spec.needsBaseUrl && (
+            <Field label="Dirección del servicio" hint="Obligatoria: dónde está corriendo el modelo.">
+              <TextInput
+                value={draft.base_url}
+                onChange={(value) => set('base_url', value)}
+                placeholder="http://localhost:11434/v1"
+              />
+            </Field>
+          )}
         </div>
 
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={draft.enabled}
-            onChange={(event) => set('enabled', event.target.checked)}
-          />
-          <span>Activo</span>
-        </label>
+        <details
+          className="form-advanced"
+          open={Boolean(
+            (!spec.needsBaseUrl && draft.base_url.trim()) ||
+              draft.timeout.trim() ||
+              draft.max_retries.trim(),
+          )}
+        >
+          <summary>Conexión avanzada</summary>
+          <div className="form-grid form-grid--three">
+            {!spec.needsBaseUrl && (
+              <Field
+                label="Dirección del servicio"
+                hint="Solo si no usas la del proveedor."
+              >
+                <TextInput value={draft.base_url} onChange={(value) => set('base_url', value)} />
+              </Field>
+            )}
+            <Field label="Tiempo de espera" hint="Antes de darse por vencido.">
+              <DurationInput
+                value={draft.timeout}
+                onChange={(value) => set('timeout', value)}
+                placeholder="60"
+                defaultUnit="s"
+                format="seconds"
+              />
+            </Field>
+            <Field label="Reintentos" hint="Si el servicio falla.">
+              <TextInput
+                value={draft.max_retries}
+                onChange={(value) => set('max_retries', value)}
+                placeholder="10"
+              />
+            </Field>
+          </div>
+        </details>
+
+        <SwitchOption
+          label="Activo"
+          checked={draft.enabled}
+          onChange={(on) => set('enabled', on)}
+        />
       </form>
     </Modal>
   )

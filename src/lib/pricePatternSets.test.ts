@@ -150,14 +150,14 @@ describe('avisar de los duplicados', () => {
 
 describe('resumen de una fila', () => {
   it('muestra los primeros y cuenta el resto', () => {
-    expect(pricePatternSetSummary(SETS[0])).toBe('9* · 0 · 123456')
+    expect(pricePatternSetSummary(SETS[0])).toBe('9*, 0, 123456')
     expect(
       pricePatternSetSummary({
         name: 'x',
         description: '',
         patterns: ['1', '2', '3', '4', '5', '6'],
       }),
-    ).toBe('1 · 2 · 3 · 4 +2')
+    ).toBe('1, 2, 3, 4 y 2 más')
   })
 })
 

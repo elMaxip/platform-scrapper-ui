@@ -5,10 +5,12 @@ import { groupCsvUrl } from '../api/config'
 import type { Group } from '../lib/groups'
 import { UNGROUPED_ID, allListings, byPriceThenRecency } from '../lib/groups'
 import type { Listing } from '../lib/normalize'
+import { evaluatedByAi } from '../lib/rating'
 import { foldText } from '../lib/normalize'
 import { formatListingCount, formatPrice } from '../lib/format'
 import type { TargetMap, TargetReading } from '../lib/targets'
 import { readingsFor } from '../lib/targets'
+import { Icon } from './icons'
 import { ListingCard } from './ListingCard'
 import { EmptyState, Stat } from './ui'
 
@@ -34,7 +36,7 @@ function sortListings(listings: Listing[], key: SortKey): Listing[] {
       return copy.sort((a, b) => a.firstSeenMs - b.firstSeenMs)
     case 'score':
       return copy.sort(
-        (a, b) => (b.rating?.score ?? -1) - (a.rating?.score ?? -1) || byPriceThenRecency(a, b),
+        (a, b) => aiScore(b) - aiScore(a) || byPriceThenRecency(a, b),
       )
     case 'drop':
       // Biggest drop first; everything that did not move keeps its usual order
@@ -98,6 +100,14 @@ interface GroupViewProps {
   onClearQuery: () => void
 }
 
+/**
+ * The AI's score, for sorting; -1 when no AI looked at it. The monitor's
+ * placeholder 5 for "not evaluated" would otherwise sort first (lib/rating.ts).
+ */
+function aiScore(listing: Listing): number {
+  return evaluatedByAi(listing.rating) ? listing.rating.score : -1
+}
+
 export function GroupView({
   group,
   targets,
@@ -132,7 +142,7 @@ export function GroupView({
 
   return (
     <>
-      <section className="summary">
+      <section className="panel summary group-summary">
         <div className="summary__stats">
           <Stat
             label="Más barata"
@@ -156,10 +166,11 @@ export function GroupView({
         <div className="summary__actions">
           {/* Only worth showing when the group actually spans platforms. */}
           {group.sources.length > 1 && (
-            <div className="chip-select chip-select--compact">
+            <div className="segmented" role="group" aria-label="Plataforma">
               <button
                 type="button"
-                className={`chip-select__option${source ? '' : ' is-active'}`}
+                className={`segmented__item${source ? '' : ' is-on'}`}
+                aria-pressed={!source}
                 onClick={() => setSource('')}
               >
                 Todas
@@ -168,9 +179,8 @@ export function GroupView({
                 <button
                   type="button"
                   key={entry.source.id}
-                  className={`chip-select__option${
-                    source === entry.source.id ? ' is-active' : ''
-                  }`}
+                  className={`segmented__item${source === entry.source.id ? ' is-on' : ''}`}
+                  aria-pressed={source === entry.source.id}
                   onClick={() => setSource(entry.source.id)}
                 >
                   {entry.source.label} · {entry.count}
@@ -215,17 +225,19 @@ export function GroupView({
               download
               title={`Descargar las ${formatListingCount(group.count)} de este grupo en CSV`}
             >
+              <Icon name="download" size={16} />
               Exportar CSV
             </a>
           )}
-          <button type="button" className="btn btn--danger-ghost" onClick={onDeleteGroup}>
+          <button type="button" className="btn btn--danger" onClick={onDeleteGroup}>
+            <Icon name="trash" size={16} />
             Eliminar grupo
           </button>
         </div>
       </section>
 
       {readings.length > 0 && (
-        <section className="panel panel--targets">
+        <section className="panel panel--targets group-targets">
           <h2 className="panel__title">Tu objetivo, y dónde está el mercado</h2>
           <p className="panel__text">
             Se compara con la publicación válida más barata de cada plataforma. El objetivo se

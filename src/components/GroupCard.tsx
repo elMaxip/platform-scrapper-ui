@@ -2,9 +2,10 @@
 
 import type { Group } from '../lib/groups'
 import { allListings } from '../lib/groups'
-import { formatListingCount, formatPrice, formatRelative } from '../lib/format'
+import { formatListingCount, formatPrice } from '../lib/format'
 import type { TargetMap } from '../lib/targets'
 import { headlineReading, readingsFor } from '../lib/targets'
+import { Icon } from './icons'
 import { SafeImage } from './SafeImage'
 import { Badge, DeleteButton, Stat } from './ui'
 
@@ -39,15 +40,24 @@ export function GroupCard({ group, targets, onOpen, onDelete }: GroupCardProps) 
         <span className="sr-only">{`Ver publicaciones de ${group.name}`}</span>
       </a>
 
-      <div className="card__media">
-        {/* The cover is the cheapest listing's photo, as its price tag says. */}
-        <SafeImage src={cover?.image} alt={cover?.title ?? group.name} />
+      {/* El botón vive en el recorte de la esquina, no sobre la foto: así no
+          tapa nada y se ve sin pasar el mouse, que en un teléfono no existe. */}
+      <div className="notch">
         <DeleteButton
           label={`Eliminar el grupo ${group.name} y sus ${allListings(group).length} publicaciones`}
           onClick={onDelete}
-          className="icon-btn--overlay"
         />
-        {/* Ámbar siempre: la etiqueta de un grupo es su mínimo, y el mínimo es
+      </div>
+
+      <div className="card__media">
+        {/* The cover is the cheapest listing's photo, as its price tag says. */}
+        <SafeImage src={cover?.image} alt={cover?.title ?? group.name} />
+        {group.kind !== 'search' && (
+          <span className="chip card__kind">
+            {group.kind === 'tracker' ? 'Seguimiento' : 'Grupo de seguimientos'}
+          </span>
+        )}
+        {/* Naranja siempre: la etiqueta de un grupo es su mínimo, y el mínimo es
             lo que se vino a ver. */}
         {group.minPrice !== null && (
           <span className="card__price-tag card__price-tag--best">
@@ -80,18 +90,18 @@ export function GroupCard({ group, targets, onOpen, onDelete }: GroupCardProps) 
               (headline.difference as number) <= 0 ? 'under' : 'over'
             }`}
           >
-            <strong>
+            <Icon name={(headline.difference as number) <= 0 ? 'down' : 'up'} size={15} />
+            <span>
               {(headline.difference as number) === 0
                 ? `Justo en tu objetivo en ${headline.label}`
                 : `${formatPrice(Math.abs(headline.difference as number), group.currency)} ${
                     (headline.difference as number) < 0 ? 'bajo' : 'sobre'
                   } tu objetivo en ${headline.label}`}
-            </strong>
+            </span>
           </p>
         )}
 
         <div className="card__meta">
-          <span className="chip">{formatListingCount(group.count)}</span>
           {/* Where the group's listings came from: one search, several
               marketplaces, so the split is worth showing on the card. */}
           {group.sources.map(({ source, count }) => (
@@ -99,18 +109,9 @@ export function GroupCard({ group, targets, onOpen, onDelete }: GroupCardProps) 
               {source.label} · {count}
             </span>
           ))}
-          {group.dropCount > 0 && (
-            <Badge tone="drop">
-              {group.dropCount === 1
-                ? '↓ 1 bajó de precio'
-                : `↓ ${group.dropCount} bajaron de precio`}
-            </Badge>
-          )}
           {group.riseCount > 0 && (
             <Badge tone="rise">
-              {group.riseCount === 1
-                ? '↑ 1 subió de precio'
-                : `↑ ${group.riseCount} subieron de precio`}
+              {group.riseCount === 1 ? '1 subió de precio' : `${group.riseCount} subieron de precio`}
             </Badge>
           )}
           {group.pricedCount < group.count && (
@@ -131,9 +132,17 @@ export function GroupCard({ group, targets, onOpen, onDelete }: GroupCardProps) 
           )}
         </div>
 
-        {group.lastSeenMs > 0 && (
-          <span className="card__timestamp">Visto {formatRelative(group.lastSeenMs)}</span>
-        )}
+        <div className="card__foot">
+          <span className="card__foot-count">
+            {formatListingCount(group.count)}
+          </span>
+          {group.dropCount > 0 && (
+            <span className="card__foot-drop">
+              <Icon name="down" size={15} />
+              {group.dropCount === 1 ? '1 bajó de precio' : `${group.dropCount} bajaron de precio`}
+            </span>
+          )}
+        </div>
       </div>
     </article>
   )

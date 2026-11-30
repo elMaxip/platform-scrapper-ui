@@ -1,7 +1,14 @@
 // One listing inside a group.
+//
+// Built like the cards of «Resultados» in the design: the photo with the price
+// tag on it, the delete button in the card's notch rather than on the photo,
+// and a foot under a gradient rule that says when it was last seen and how its
+// price moved.
 
 import type { Listing } from '../lib/normalize'
 import { cleanField, formatPrice, formatRelative } from '../lib/format'
+import { evaluatedByAi } from '../lib/rating'
+import { Icon } from './icons'
 import { SafeImage } from './SafeImage'
 import { Sparkline } from './Sparkline'
 import { Badge, DeleteButton } from './ui'
@@ -19,10 +26,14 @@ export function ListingCard({ listing, groupId, cheapest, onOpen, onDelete }: Li
   const location = cleanField(listing.comuna || listing.location)
   const seller = cleanField(listing.seller)
   const condition = cleanField(listing.condition)
-  const score = listing.rating?.score
+  // Sin IA el monitor guarda un 5 de relleno: no es un puntaje (lib/rating.ts).
+  const score = evaluatedByAi(listing.rating) ? listing.rating.score : undefined
+  const currency = listing.priceCurrency
   // Only worth the row once there is a series to draw; the component says so
   // itself in the detail view, where the space is already allocated.
   const hasTrend = (listing.price_points ?? []).length > 1
+  const seen = listing.lastSeenMs > 0
+  const moved = listing.priceDropValue !== null || listing.priceRiseValue !== null
 
   return (
     <article className={`card card--listing${listing.matched ? '' : ' card--rejected'}`}>
@@ -37,15 +48,16 @@ export function ListingCard({ listing, groupId, cheapest, onOpen, onDelete }: Li
         <span className="sr-only">{`Ver detalle de ${listing.title}`}</span>
       </a>
 
+      {/* In the notch, not over the photo: a button never covers the picture
+          or the price, and it sits above the stretched link. */}
+      <div className="notch">
+        <DeleteButton label={`Eliminar la publicación ${listing.title}`} onClick={onDelete} />
+      </div>
+
       <div className="card__media">
         <SafeImage src={listing.image} alt={listing.title} />
-        <DeleteButton
-          label={`Eliminar la publicación ${listing.title}`}
-          onClick={onDelete}
-          className="icon-btn--overlay"
-        />
-        <span className={`card__price-tag${cheapest ? ' card__price-tag--best' : ''}`}>
-          {formatPrice(listing.priceValue, listing.priceCurrency)}
+        <span className={`card__price-tag num${cheapest ? ' card__price-tag--best' : ''}`}>
+          {formatPrice(listing.priceValue, currency)}
         </span>
       </div>
 
@@ -56,18 +68,6 @@ export function ListingCard({ listing, groupId, cheapest, onOpen, onDelete }: Li
 
         <div className="card__meta">
           <Badge tone={`source-${listing.source.id}`}>{listing.source.label}</Badge>
-          {/* Down is green and up is red: the badge says what the change means
-              for the buyer, not merely that something changed. */}
-          {listing.priceDropValue !== null && (
-            <Badge tone="drop">
-              {`↓ Bajó ${formatPrice(listing.priceDropValue, listing.priceCurrency)}`}
-            </Badge>
-          )}
-          {listing.priceRiseValue !== null && (
-            <Badge tone="rise">
-              {`↑ Subió ${formatPrice(listing.priceRiseValue, listing.priceCurrency)}`}
-            </Badge>
-          )}
           {/* Only ever on screen when the group's "show rejected" is on, and
               then it has to be obvious which ones those are. */}
           {!listing.matched && <Badge tone="rise">Descartada por filtros</Badge>}
@@ -83,11 +83,7 @@ export function ListingCard({ listing, groupId, cheapest, onOpen, onDelete }: Li
              name the price under it; the click still opens the listing, as it
              does anywhere else on the card. */
           <div className="card__trend" onClick={onOpen}>
-            <Sparkline
-              points={listing.price_points}
-              currency={listing.priceCurrency}
-              until={listing.lastSeenMs}
-            />
+            <Sparkline points={listing.price_points} currency={currency} until={listing.lastSeenMs} />
           </div>
         )}
 
@@ -108,8 +104,30 @@ export function ListingCard({ listing, groupId, cheapest, onOpen, onDelete }: Li
           </dl>
         )}
 
-        {listing.lastSeenMs > 0 && (
-          <span className="card__timestamp">Visto {formatRelative(listing.lastSeenMs)}</span>
+        {/* The same sentence as the listing's own page ("Bajó $X desde $Y"),
+            on a line of its own: squeezed into the foot beside "Visto hace…"
+            it broke in two on any card narrower than the text. Down is green
+            and up is coral — what the change means for the buyer, not merely
+            that something changed. */}
+        {moved && (
+          <p
+            className={`card__move card__move--${listing.priceDropValue !== null ? 'down' : 'up'}`}
+          >
+            <Icon name={listing.priceDropValue !== null ? 'down' : 'up'} size={15} />
+            <span>
+              {listing.priceDropValue !== null
+                ? `Bajó ${formatPrice(listing.priceDropValue, currency)}`
+                : `Subió ${formatPrice(listing.priceRiseValue, currency)}`}
+              {listing.previousPriceValue !== null &&
+                ` desde ${formatPrice(listing.previousPriceValue, currency)}`}
+            </span>
+          </p>
+        )}
+
+        {seen && (
+          <div className="card__foot">
+            <span className="card__foot-count">{`Visto ${formatRelative(listing.lastSeenMs)}`}</span>
+          </div>
         )}
       </div>
     </article>

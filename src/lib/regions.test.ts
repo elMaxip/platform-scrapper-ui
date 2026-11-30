@@ -268,14 +268,14 @@ describe('resumen', () => {
     const region = {
       name: 'x',
       full_name: '',
-      cities: 'abcde'.split('').map((letter) => ({
+      cities: 'abcdef'.split('').map((letter) => ({
         search_city: letter,
         city_name: letter.toUpperCase(),
         radius: '',
         currency: '',
       })),
     }
-    expect(regionSummary(region)).toBe('A · B · C +2')
+    expect(regionSummary(region)).toBe('A, B, C, D y 2 más')
   })
 
   it('dice algo aunque no haya ciudades', () => {

@@ -195,5 +195,5 @@ export function validateAiService(
 export function aiServiceSummary(draft: AiServiceDraft): string {
   const spec = providerSpec(draft.provider)
   const model = draft.model.trim() || `${spec.defaultModel} (por defecto)`
-  return `${spec.label} · ${model}`
+  return `${spec.label}, ${model}`
 }

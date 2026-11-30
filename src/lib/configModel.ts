@@ -763,6 +763,18 @@ export function pricePatternSetUsage(model: ConfigModel, name: string): string[]
     .map((group) => group.name)
 }
 
+/**
+ * Qué búsquedas usan un servicio de IA, por nombre de búsqueda.
+ *
+ * Para la fila de Ajustes: un servicio que nadie elige no evalúa nada, y sin
+ * este número se ve igual que uno que puntúa todas las búsquedas.
+ */
+export function aiServiceUsage(model: ConfigModel, name: string): string[] {
+  return model.items
+    .filter((group) => draftFor(model, group.name).ai.includes(name))
+    .map((group) => group.name)
+}
+
 /** Cambia un nombre por otro dentro de cada `excluded_price_pattern_sets`. */
 function renamePricePatternSetEdits(
   model: ConfigModel,

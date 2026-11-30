@@ -133,6 +133,8 @@ export function validateRegion(draft: RegionDraft): string | null {
 export function regionSummary(draft: RegionDraft): string {
   if (!draft.cities.length) return 'sin ciudades'
   const names = draft.cities.map((row) => row.city_name || row.search_city)
-  const shown = names.slice(0, 3).join(' · ')
-  return names.length > 3 ? `${shown} +${names.length - 3}` : shown
+  // Four and then a count: the row is one line, and a region of twelve cities
+  // would otherwise push its usage off the right edge.
+  const shown = names.slice(0, 4).join(', ')
+  return names.length > 4 ? `${shown} y ${names.length - 4} más` : shown
 }

@@ -11,10 +11,11 @@
 
 import { useState } from 'react'
 import type { UserDraft } from '../lib/users'
-import { CHANNELS, configuredChannels, emptyUser, validateUser } from '../lib/users'
-import { ChipSelect, Field, TagInput, TextInput } from './form'
+import { configuredChannels, emptyUser, validateUser } from '../lib/users'
+import { ChipSelect, DurationInput, Field, TagInput, TextInput } from './form'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Modal } from './Modal'
+import { AddButton, EntityRow, ErrorAlert, SettingsSection } from './SettingsSection'
 import { TemplateEditor } from './TemplateEditor'
 
 interface UsersPanelProps {
@@ -72,69 +73,51 @@ export function UsersPanel({
   )
 
   return (
-    <>
-      {error && (
-        <div className="form-error" role="alert">
-          {error}
-        </div>
-      )}
-
-      {users.length === 0 ? (
-        <p className="form-note">
-          No hay ningún usuario todavía, así que las publicaciones encontradas se guardan sin avisar
-          a nadie.
-        </p>
-      ) : (
-        <ul className="entity-list">
-          {users.map((user) => {
-            const channels = configuredChannels(user)
-            const shared = user.notify_with.length ? `${user.notify_with.join(', ')}` : ''
-            return (
-              <li className="entity-row" key={user.name}>
-                <span className="entity-row__name">{user.name}</span>
-                <span className="entity-row__fact">
-                  {channels.map((channel) => channel.label).join(' · ') ||
-                    shared ||
-                    'sin método configurado'}
-                </span>
-                <div className="entity-row__tools">
-                  <button
-                    type="button"
-                    className="btn btn--small"
-                    onClick={() => setEditing({ draft: user, original: user.name })}
-                  >
-                    Editar
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn--small btn--danger-ghost"
-                    onClick={() => setPendingDelete(user.name)}
-                  >
-                    Eliminar
-                  </button>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-
-      <p className="form-field__hint">
-        Métodos disponibles: {CHANNELS.map((channel) => channel.label).join(', ')}.
-      </p>
-
-      <div className="form-actions form-actions--start">
-        <button
-          type="button"
-          className="btn"
+    <SettingsSection
+      title="Usuarios"
+      description="Quién recibe los avisos y por dónde. Se guardan al confirmar su formulario, no con la barra."
+      action={
+        <AddButton
+          label="Nuevo usuario"
+          disabled={saving}
           onClick={() => {
             setError(null)
             setEditing({ draft: emptyUser(), original: null })
           }}
-        >
-          Nuevo usuario
-        </button>
-      </div>
+        />
+      }
+    >
+      <ErrorAlert error={error} />
+
+      {users.length === 0 ? (
+        <div className="panel">
+          <p className="panel__text panel__text--dim set-empty">
+            No hay ningún usuario todavía, así que las publicaciones encontradas se guardan sin
+            avisar a nadie.
+          </p>
+        </div>
+      ) : (
+        <ul className="panel set-list">
+          {users.map((user) => {
+            const channels = configuredChannels(user)
+            const shared = user.notify_with.length ? user.notify_with.join(', ') : ''
+            return (
+              <EntityRow
+                key={user.name}
+                name={user.name}
+                summary={
+                  channels.map((channel) => channel.label).join(' · ') ||
+                  shared ||
+                  'Sin método configurado'
+                }
+                disabled={saving}
+                onOpen={() => setEditing({ draft: user, original: user.name })}
+                onDelete={() => setPendingDelete(user.name)}
+              />
+            )
+          })}
+        </ul>
+      )}
 
       {editor}
 
@@ -153,7 +136,58 @@ export function UsersPanel({
           onCancel={() => !saving && setPendingDelete(null)}
         />
       )}
-    </>
+    </SettingsSection>
+  )
+}
+
+/**
+ * Crear un usuario desde otra pantalla —el formulario de una búsqueda— sin
+ * pasar por Ajustes: el mismo modal, con su propio borrador. `onCreated` recibe
+ * el nombre para que quien lo abrió lo marque al instante.
+ */
+export function NewUserModal({
+  taken,
+  notifications,
+  onSave,
+  onCreated,
+  onClose,
+}: {
+  taken: string[]
+  notifications: string[]
+  onSave: (draft: UserDraft) => Promise<string | null>
+  onCreated: (name: string) => void
+  onClose: () => void
+}) {
+  const [draft, setDraft] = useState<UserDraft>(emptyUser)
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  async function submit() {
+    const problem = validateUser(draft, taken)
+    if (problem) {
+      setError(problem)
+      return
+    }
+    setSaving(true)
+    const failure = await onSave(draft)
+    setSaving(false)
+    setError(failure)
+    if (!failure) {
+      onCreated(draft.name.trim())
+      onClose()
+    }
+  }
+
+  return (
+    <UserEditor
+      editing={{ draft, original: null }}
+      error={error}
+      notifications={notifications}
+      saving={saving}
+      onChange={setDraft}
+      onSubmit={() => void submit()}
+      onClose={onClose}
+    />
   )
 }
 
@@ -176,6 +210,7 @@ function UserEditor({
   onClose: () => void
 }) {
   const draft = editing.draft
+  const configured = configuredChannels(draft).map((channel) => channel.id)
   const set = <K extends keyof UserDraft>(key: K, value: UserDraft[K]) =>
     onChange({ ...draft, [key]: value })
 
@@ -192,7 +227,7 @@ function UserEditor({
             Cancelar
           </button>
           <button type="submit" form="user-form" className="btn btn--primary" disabled={saving}>
-            {saving ? 'Guardando…' : 'Guardar usuario'}
+            {saving ? 'Guardando…' : editing.original ? 'Guardar usuario' : 'Crear usuario'}
           </button>
         </>
       }
@@ -216,7 +251,7 @@ function UserEditor({
             hint={
               editing.original
                 ? 'No se puede cambiar: las búsquedas se refieren a este nombre.'
-                : 'Como lo verás al elegir a quién notificar. Sin espacios.'
+                : 'Las búsquedas lo eligen en «Notificar a».'
             }
           >
             <TextInput
@@ -227,13 +262,14 @@ function UserEditor({
             />
           </Field>
           <Field
-            label="Recordar si no reviso"
-            hint="Vuelve a avisar de una publicación pasado este tiempo (“1 day”). En blanco, no insiste."
+            label="Recordar si no reviso (opcional)"
+            hint="Vuelve a avisar de una publicación pasado este tiempo. Vacío, no insiste."
           >
-            <TextInput
+            <DurationInput
               value={draft.remind}
               onChange={(value) => set('remind', value)}
-              placeholder="1 day"
+              placeholder="1d"
+              defaultUnit="d"
             />
           </Field>
         </div>
@@ -254,8 +290,15 @@ function UserEditor({
           </div>
         )}
 
-        <details className="form-advanced" open={!editing.original}>
-          <summary>Correo</summary>
+        {/* Cada canal en su caja, con su estado en la cabecera: así se ve de un
+            vistazo por dónde le llega a este usuario sin abrir ninguno. Se
+            abre solo el que está configurado (o el correo, en uno nuevo). */}
+        <span className="form-field__label">Por dónde le llegan</span>
+        <details className="set-channel" open={!editing.original || configured.includes('email')}>
+          <summary>
+            <span className="set-channel__name">Correo</span>
+            <ChannelState on={configured.includes('email')} />
+          </summary>
           <div className="form-grid">
             <Field label="Direcciones" wide>
               <TagInput
@@ -302,16 +345,19 @@ function UserEditor({
           </div>
         </details>
 
-        <details className="form-advanced">
-          <summary>Telegram</summary>
+        <details className="set-channel" open={configured.includes('telegram')}>
+          <summary>
+            <span className="set-channel__name">Telegram</span>
+            <ChannelState on={configured.includes('telegram')} />
+          </summary>
           <div className="form-grid">
-            <Field label="Token del bot" hint="Te lo da @BotFather.">
+            <Field label="Token del bot" hint="Te lo da @BotFather. Se guarda enmascarado.">
               <TextInput
                 value={draft.telegram_token}
                 onChange={(value) => set('telegram_token', value)}
               />
             </Field>
-            <Field label="Chat id">
+            <Field label="Chat id" hint="El de tu chat con el bot.">
               <TextInput
                 value={draft.telegram_chat_id}
                 onChange={(value) => set('telegram_chat_id', value)}
@@ -320,8 +366,14 @@ function UserEditor({
           </div>
         </details>
 
-        <details className="form-advanced">
-          <summary>Pushover, Pushbullet y ntfy</summary>
+        <details
+          className="set-channel"
+          open={configured.some((id) => id !== 'email' && id !== 'telegram')}
+        >
+          <summary>
+            <span className="set-channel__name">Pushover, Pushbullet y ntfy</span>
+            <ChannelState on={configured.some((id) => id !== 'email' && id !== 'telegram')} />
+          </summary>
           <div className="form-grid">
             <Field label="Pushover · clave de usuario">
               <TextInput
@@ -361,7 +413,7 @@ function UserEditor({
             del aviso es lo último que alguien quiere hacer cuando todavía no
             ha pegado el token del bot. */}
         <details className="form-advanced">
-          <summary>Texto de los avisos</summary>
+          <summary>Texto del aviso</summary>
           <TemplateEditor
             templates={draft.templates}
             onChange={(templates) => set('templates', templates)}
@@ -369,5 +421,14 @@ function UserEditor({
         </details>
       </form>
     </Modal>
+  )
+}
+
+/** "Configurado" o "Sin configurar", en la cabecera de un canal. */
+function ChannelState({ on }: { on: boolean }) {
+  return (
+    <span className={`pill ${on ? 'pill--ok' : 'pill--idle'} set-channel__state`}>
+      {on ? 'Configurado' : 'Sin configurar'}
+    </span>
   )
 }

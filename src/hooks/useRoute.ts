@@ -1,7 +1,7 @@
 // Hash routing, hand-rolled.
 //
-// A handful of screens (groups -> listings -> detail, plus searches and
-// settings) do not justify a router dependency, but they do need real URLs: the
+// A handful of screens (groups -> listings -> detail, plus searches, trackers,
+// settings and status) do not justify a router dependency, but they do need real URLs: the
 // browser's back button is the natural way out of a detail view, and a reload
 // should land where you were.
 
@@ -12,6 +12,7 @@ export type Route =
   | { view: 'group'; groupId: string }
   | { view: 'listing'; groupId: string; listingKey: string }
   | { view: 'searches' }
+  | { view: 'trackers' }
   | { view: 'settings' }
   | { view: 'status' }
 
@@ -21,6 +22,8 @@ export function routeToHash(route: Route): string {
       return '#/'
     case 'searches':
       return '#/busquedas'
+    case 'trackers':
+      return '#/seguimientos'
     case 'settings':
       return '#/ajustes'
     case 'status':
@@ -35,6 +38,7 @@ export function routeToHash(route: Route): string {
 function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
   if (parts[0] === 'busquedas') return { view: 'searches' }
+  if (parts[0] === 'seguimientos') return { view: 'trackers' }
   if (parts[0] === 'ajustes') return { view: 'settings' }
   if (parts[0] === 'estado') return { view: 'status' }
   if (parts[0] === 'grupo' && parts[1]) {

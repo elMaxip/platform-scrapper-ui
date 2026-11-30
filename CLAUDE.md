@@ -199,6 +199,8 @@ scraper), `pricePatterns` y `templates` (espejos de `price_patterns.py` y
 `currencies` (qué monedas se ofrecen y cuáles se pueden convertir),
 `resources` (las lecturas de recursos del equipo, en palabras),
 `trackers` (las secciones `[track.*]`),
+`settingsChanges` (el borrador de Ajustes: qué cambió, qué dice cada chip de la
+barra de guardado y en qué orden se escribe cada parte),
 `logFiles` (los archivos de registro: cuál se está viendo, de cuándo y de qué
 tamaño), `priceChart` (la geometría del gráfico de precios: escalones, color y
 qué punto hay bajo el cursor).
@@ -434,18 +436,23 @@ backend, sin adivinar cuando la línea no lo dice.
 
 ## Diseño
 
-El sistema de diseño vive en `design/scrapper.pen` (Pencil, pen.dev): tokens,
-componentes y las siete pantallas. `src/index.css` es su implementación: los
-`:root` son esos tokens, y la regla que ordena el color es **un solo color
-fuerte, el ámbar, gastado en una cosa: el precio** (la etiqueta sobre la foto
-es ámbar solo para la más barata del grupo). Bajó es verde y subió es coral;
-de dónde viene una publicación es un dato y va en un chip neutro. Barlow para
-la interfaz, Barlow Condensed para las cifras (`.num` / `--condensed`), IBM
-Plex Mono para el registro; se cargan de Google Fonts con fallbacks del
-sistema, así que sin internet la app se ve igual de ordenada.
+El sistema de diseño vive en el lienzo de claude.ai «Scrapper UI rediseño»
+(una pantalla por artboard, más «Sistema de diseño»); `design/scrapper.pen` es
+el anterior. `src/index.css` es su implementación: los `:root` son esos
+tokens y las piezas compartidas (panel con borde en degradado, botones píldora,
+chips, control segmentado, el recorte `.notch` de la esquina de una tarjeta
+donde van sus botones de ícono). Lo propio de cada pantalla está en
+`src/styles/<área>.css`, importado después. Casi negro y **un solo acento, el
+naranja suave**, gastado en la acción primaria, los gráficos y la etiqueta de la
+más barata del grupo; el precio en sí va en blanco. Bajó es verde, subió es
+coral, pausa/pendiente amarillo y "lo que viene" azul. Geist para todo (las
+cifras con dígitos tabulares, `.num`) y Geist Mono para el registro; se cargan
+de Google Fonts con fallbacks del sistema. Los íconos son trazos en
+`components/icons.tsx`.
 
-La navegación es un riel a la izquierda (`.rail` en `App.tsx`), pegado al
-borde y de ancho fijo: el diseño está dibujado a 1440 px, pero en una pantalla
+La navegación es un riel a la izquierda (`.rail` en `App.tsx`), en tres grupos
+(Explorar, Configurar, Monitor; Seguimientos es una pantalla propia en
+`#/seguimientos`) y de ancho fijo: el diseño está dibujado a 1440 px, pero en una pantalla
 más ancha lo que crece es el contenido, no el margen alrededor de la app. El
 riel lleva abajo el estado del scraper en vivo (`lib/monitorLabel.ts`), porque
 "¿está corriendo?" se pregunta desde cualquier pantalla; los botones que lo
@@ -473,9 +480,9 @@ precios que iba debajo repetía lo que el cursor ya dice.
 
 Lo que no cabe desplegado en su sitio se abre en un **modal**, y hay uno solo
 (`Modal.tsx`, sobre el mismo `.overlay` que `ConfirmDialog`): los formularios
-de usuario, servicio de IA, región y lista de patrones en Ajustes, y los
-errores recientes en Estado, que se abren con «Ver errores» desde la cabecera
-del registro en vez de ser un panel. La regla es que la página de atrás no
+de usuario, servicio de IA, región y lista de patrones en Ajustes. Los
+errores del registro no tienen modal propio: son el nivel «Errores» de la
+consola de Estado. La regla es que la página de atrás no
 crece: el modal se tapa a la altura de la ventana y lo que se desplaza es su
 cuerpo, con cabecera y pie fijos. Los formularios de página (Nueva búsqueda,
 Nuevo seguimiento) ocupan todo el ancho del contenido; los campos de un panel

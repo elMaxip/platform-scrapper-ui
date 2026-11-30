@@ -1,21 +1,30 @@
 // The editor for one search.
 //
-// Four blocks, in the order the questions actually get asked:
+// Six subjects, in the order the questions actually get asked, each with its
+// title and its reason on the left and its fields on the right:
 //
-//   1. the product — what to look for, and what disqualifies a listing
-//   2. notifications and AI — who hears about it, and who judges it
-//   3. the platforms — which ones to search, and what each one is asked
-//   4. the schedule — only if this search runs on a rhythm of its own
+//   1. Producto — what it is called and what to type into each search box
+//   2. Plataformas — where to search, and what each one is asked
+//   3. Palabras — what disqualifies a listing once it is found
+//   4. Avisos — who hears about it
+//   5. Filtro con IA — who judges it
+//   6. Programación — only if this search runs on a rhythm of its own
 //
-// The first two are the same wherever the search runs, so they are asked once.
-// The third is a row per platform: a switch and a "Configurar" that opens only
-// the options that platform actually has. Nothing appears in two places.
+// A platform that is on shows its fields right there, under its switch; the
+// options few people touch fold under "Más opciones", which opens on its own
+// when one of them is already set. Nothing appears in two places.
 //
-// The fourth is last because it is the one question that usually has no answer:
-// the schedule is a setting for the whole system, in Ajustes, and this block is
-// an override. Every checkbox off — how it starts and how it stays — is not an
-// empty schedule but the absence of one, and the block says so by naming the
-// global schedule it is inheriting instead.
+// The schedule is last because it is the one question that usually has no
+// answer: the schedule is a setting for the whole system, in Ajustes, and this
+// block is an override. The switch off is not an empty schedule but the absence
+// of one — turning it off deletes the three keys rather than copying the global
+// values, so the search keeps following [monitor] when that changes.
+//
+// Editing an existing search marks what changed against the draft the form
+// opened with (`lib/searchChanges.ts`): a dot on the label, the field's border,
+// "Antes: …" under it, and one chip per change in the bar at the bottom. That
+// bar sticks to the bottom of the window because the form is long and the
+// question "what am I about to write?" is asked at the end of it.
 
 import { useState } from 'react'
 import type { MarketplaceInfo, PlatformDraft, PlatformKind } from '../lib/platforms'
@@ -31,43 +40,62 @@ import {
   DEFAULT_FACEBOOK_LANGUAGE,
   SORT_BY,
   emptyPlatformDraft,
-  platformSummary,
   specOf,
   validatePlatformDraft,
 } from '../lib/platforms'
 import { PATTERN_EXAMPLES, compilePattern, describePattern } from '../lib/pricePatterns'
-import { hasSchedule } from '../lib/schedule'
+import { emptySchedule, hasSchedule } from '../lib/schedule'
 import type { PricePatternSetDraft } from '../lib/pricePatternSets'
 import { duplicatedPatterns, resolvePatterns } from '../lib/pricePatternSets'
 import type { RegionDraft } from '../lib/regions'
+import type { FieldChange } from '../lib/searchChanges'
+import { changeIndex, searchChanges } from '../lib/searchChanges'
 import type { Choice, SearchDraft } from '../lib/searchConfig'
 import { CURRENCIES, RATINGS, validateDraft } from '../lib/searchConfig'
+import type { AiServiceDraft } from '../lib/aiServices'
+import type { UserDraft } from '../lib/users'
+import { NewAiServiceModal } from './AiServicesPanel'
+import { Icon } from './icons'
+import { NewPricePatternSetModal } from './PricePatternsPanel'
 import { SchedulePicker } from './ScheduleForm'
+import { NewUserModal } from './UsersPanel'
 import {
   ChipSelect,
   CityRowsEditor,
   Field,
+  FormSection,
+  More,
   PhaseSelect,
   Select,
+  Switch,
   TagInput,
   TextArea,
   TextInput,
 } from './form'
 
 const FREE_SHIPPING: Choice[] = [
-  { value: '', label: 'Sin definir' },
+  { value: '', label: 'Da igual' },
   { value: 'true', label: 'Solo con envío gratis' },
   { value: 'false', label: 'No filtrar por envío' },
 ]
 
-interface PlatformFieldsProps {
-  kind: PlatformKind
-  draft: PlatformDraft
-  onChange: (draft: PlatformDraft) => void
-  /** The regions the user has saved, which is all of them: none are built in. */
-  regions: RegionDraft[]
-  /** Las listas de patrones de precios guardadas, para poder elegirlas. */
-  pricePatternSets: PricePatternSetDraft[]
+/** How many change chips the save bar lists before it says "y N más". */
+const SHOWN_CHANGES = 6
+
+/** The marks of one field: what `Field` needs and what the input needs. */
+interface Mark {
+  changed: boolean
+  changeNote?: string
+}
+type MarkOf = (key: string) => Mark
+
+const NO_MARK: MarkOf = () => ({ changed: false })
+
+function markFrom(index: Map<string, FieldChange>): MarkOf {
+  return (key) => {
+    const change = index.get(key)
+    return change ? { changed: true, changeNote: change.note } : { changed: false }
+  }
 }
 
 /**
@@ -119,6 +147,22 @@ function PatternReadback({ patterns }: { patterns: string[] }) {
   )
 }
 
+interface PlatformFieldsProps {
+  kind: PlatformKind
+  draft: PlatformDraft
+  onChange: (draft: PlatformDraft) => void
+  /** The regions the user has saved, which is all of them: none are built in. */
+  regions: RegionDraft[]
+  /** Las listas de patrones de precios guardadas, para poder elegirlas. */
+  pricePatternSets: PricePatternSetDraft[]
+  /** Marks keyed by the platform's own field name (`max_price`). */
+  mark: MarkOf
+  /** What the form opened with, to mark new chips; null in a new search. */
+  baseline: PlatformDraft | null
+  /** Abre el modal de una lista nueva, que al crearse queda marcada aquí. */
+  onNewPatternSet: () => void
+}
+
 /**
  * The options of one platform — only the ones it really has.
  *
@@ -132,7 +176,12 @@ function PlatformFields({
   onChange,
   regions,
   pricePatternSets,
+  mark,
+  baseline,
+  onNewPatternSet,
 }: PlatformFieldsProps) {
+  const spec = specOf(kind)
+
   function set<K extends keyof PlatformDraft>(key: K, value: PlatformDraft[K]) {
     onChange({ ...draft, [key]: value })
   }
@@ -174,113 +223,69 @@ function PlatformFields({
       .map((name) => ({ value: name, label: `${name} — ya no existe` })),
   ]
 
+  const text = (key: keyof PlatformDraft & string) => mark(key).changed
+
+  // Los patrones sueltos van plegados con las demás opciones raras: lo que se
+  // reutiliza (las listas guardadas) es lo que casi todos eligen, y una
+  // expresión escrita a mano por plataforma es la excepción.
+  const loosePatterns = (
+    <Field
+      label="Patrones sueltos"
+      wide
+      count={draft.excluded_price_patterns.length}
+      hint={<PatternHelp />}
+      {...mark('excluded_price_patterns')}
+    >
+      <TagInput
+        values={draft.excluded_price_patterns}
+        onChange={(values) => set('excluded_price_patterns', values)}
+        placeholder="Escribe y presiona Enter"
+        changed={text('excluded_price_patterns')}
+        baseline={baseline?.excluded_price_patterns}
+      />
+      <PatternReadback patterns={draft.excluded_price_patterns} />
+    </Field>
+  )
+
   return (
     <div className="platform-config">
-      <div className="form-grid form-grid--three">
-        <Field
-          label="Precio mínimo"
-          hint="En pesos. Vacío es sin mínimo."
-        >
+      <div className="form-grid form-grid--short">
+        <Field label="Precio mínimo" hint="Lo que está debajo se descarta." {...mark('min_price')}>
           <TextInput
             value={draft.min_price}
             onChange={(value) => set('min_price', value)}
             placeholder="200000"
+            changed={text('min_price')}
           />
         </Field>
-        <Field
-          label="Precio máximo"
-          hint="Vacío es sin máximo."
-        >
+        <Field label="Precio máximo" {...mark('max_price')}>
           <TextInput
             value={draft.max_price}
             onChange={(value) => set('max_price', value)}
             placeholder="600000"
+            changed={text('max_price')}
           />
         </Field>
         <Field
           label="Precio objetivo"
-          hint="Lo que pagarías. En Resultados se compara el mercado contra esto."
+          hint="Te dice cuánto falta para llegar."
+          {...mark('target_price')}
         >
           <TextInput
             value={draft.target_price}
             onChange={(value) => set('target_price', value)}
             placeholder="350000"
+            changed={text('target_price')}
           />
-        </Field>
-      </div>
-      <div className="form-grid">
-        <Field
-          label="Listas de patrones guardadas"
-          hint={
-            <>
-              Precios que no son precios. Se definen en Ajustes y se eligen por nombre.
-              {savedChoices.length === 0 && ' Todavía no hay ninguna guardada.'}
-            </>
-          }
-        >
-          <ChipSelect
-            values={draft.excluded_price_pattern_sets}
-            onChange={(values) => set('excluded_price_pattern_sets', values)}
-            choices={savedChoices}
-          />
-          {fromSets.length > 0 && (
-            <>
-              <p className="field__note">Aportan estos patrones:</p>
-              <PatternReadback patterns={fromSets} />
-            </>
-          )}
-        </Field>
-        <Field
-          label="Patrones de precios excluidos"
-          hint={
-            <>
-              Patrones sueltos, solo para esta plataforma de esta búsqueda.
-              <PatternHelp />
-            </>
-          }
-        >
-          <TagInput
-            values={draft.excluded_price_patterns}
-            onChange={(values) => set('excluded_price_patterns', values)}
-            placeholder="Escribe y Enter…"
-          />
-          <PatternReadback patterns={draft.excluded_price_patterns} />
-          {duplicated.length > 0 && (
-            // Guardar no falla —el monitor deduplica al resolver— y por eso hay
-            // que decirlo acá: la copia se queda escrita en el archivo, y el día
-            // que alguien saque el patrón de la lista compartida esta búsqueda
-            // va a seguir excluyéndolo sin que nada lo explique.
-            <p className="field__note field__note--warn">
-              {duplicated.map((pattern) => `“${pattern}”`).join(', ')}{' '}
-              {duplicated.length === 1 ? 'ya viene' : 'ya vienen'} de una lista guardada. Puedes
-              quitarlo de acá: el filtro no cambia.
-            </p>
-          )}
         </Field>
       </div>
 
       {kind === 'facebook' && (
         <>
-          <h4 className="platform-config__title">Ubicación</h4>
+          {/* Las dos listas de chips van a lo ancho: en media columna sus
+              opciones se partían en varias filas con espacio vacío al lado. */}
           <div className="form-grid">
-            <Field
-              label="Ciudades"
-              hint="Ciudades de Facebook. Facebook busca por un id que sale de la URL; el nombre se traduce solo si ya se conoce."
-            >
-              <CityRowsEditor
-                rows={draft.cities}
-                onChange={(rows) => set('cities', rows)}
-                currencies={CURRENCIES}
-              />
-            </Field>
-            <Field
-              label="Regiones guardadas"
-              hint={
-                regionChoices.length === 0
-                  ? 'Un conjunto de ciudades con nombre, definido en Ajustes. Todavía no hay ninguna.'
-                  : 'Un conjunto de ciudades con nombre, definido en Ajustes. Reemplaza a las ciudades de arriba.'
-              }
-            >
+            <Field label="Ubicación" wide {...mark('search_region')}>
               <ChipSelect
                 values={draft.search_region}
                 onChange={(values) => set('search_region', values)}
@@ -288,43 +293,27 @@ function PlatformFields({
               />
             </Field>
             <Field
-              label="Ubicación del vendedor"
-              hint="Solo publicaciones cuyo vendedor esté en alguna de estas. Vacío es cualquiera."
+              label="Ciudades"
+              wide
+              hint="O ciudades sueltas."
+              {...mark('cities')}
             >
-              <TagInput
-                values={draft.seller_locations}
-                onChange={(values) => set('seller_locations', values)}
-                placeholder="Escribe y Enter…"
+              <CityRowsEditor
+                rows={draft.cities}
+                onChange={(rows) => set('cities', rows)}
+                currencies={CURRENCIES}
               />
             </Field>
-          </div>
-
-          <h4 className="platform-config__title">Filtros de Facebook</h4>
-          <div className="form-grid">
-            <Field label="Estado del producto" hint="Vacío es cualquiera.">
+            <Field label="Estado del producto" wide hint="Vacío es cualquiera." {...mark('condition')}>
               <ChipSelect
                 values={draft.condition}
                 onChange={(values) => set('condition', values)}
                 choices={FB_CONDITIONS}
               />
             </Field>
-            <Field label="Categoría" hint="Un id de categoría de Facebook. Vacío es todas.">
-              <Select
-                value={draft.category}
-                onChange={(value) => set('category', value)}
-                choices={CATEGORIES}
-              />
-            </Field>
-            <Field label="Orden de los resultados" hint="Cómo pide Facebook la grilla.">
-              <Select
-                value={draft.sort_by}
-                onChange={(value) => set('sort_by', value)}
-                choices={SORT_BY}
-              />
-            </Field>
             <Field
               label="Publicadas hace"
-              hint="Vacío es sin límite. Con dos valores, el primero se usa en la primera búsqueda y el segundo en las siguientes."
+              {...mark('date_listed')}
             >
               <PhaseSelect
                 values={draft.date_listed}
@@ -332,112 +321,64 @@ function PlatformFields({
                 choices={DATE_LISTED}
               />
             </Field>
-            <Field label="Forma de entrega">
-              <PhaseSelect
-                values={draft.delivery_method}
-                onChange={(values) => set('delivery_method', values)}
-                choices={DELIVERY_METHODS}
-              />
-            </Field>
-            <Field label="Disponibilidad">
-              <PhaseSelect
-                values={draft.availability}
-                onChange={(values) => set('availability', values)}
-                choices={AVAILABILITY}
-              />
-            </Field>
-            <Field
-              label="Idioma de Facebook"
-              hint="Con el que se leen las páginas. Cambia los textos que el scraper reconoce, como “Vendido”."
-            >
-              <TextInput
-                value={draft.language}
-                onChange={(value) => set('language', value)}
-                placeholder={DEFAULT_FACEBOOK_LANGUAGE}
-              />
-            </Field>
           </div>
         </>
       )}
 
       {kind === 'mercadolibre' && (
-        <>
-          <h4 className="platform-config__title">Filtros de Mercado Libre</h4>
-          <div className="form-grid">
-            <Field
-              label="Sitio"
-              hint="El país cuyo Mercado Libre se busca. Define también la moneda del filtro de precio."
-            >
-              <Select
-                value={draft.site}
-                onChange={(value) => set('site', value)}
-                choices={[{ value: '', label: 'MLC — Chile (por defecto)' }, ...ML_SITES]}
-              />
-            </Field>
-            <Field
-              label="Estado del producto"
-              wide
-              hint="Con uno solo, se pide a Mercado Libre en la búsqueda; con varios, el filtro se aplica sobre los resultados, porque su URL admite una condición a la vez."
-            >
-              <ChipSelect
-                values={draft.condition}
-                onChange={(values) => set('condition', values)}
-                choices={ML_CONDITIONS}
-              />
-            </Field>
-            <Field label="Envío gratis">
-              <Select
-                value={draft.free_shipping}
-                onChange={(value) => set('free_shipping', value)}
-                choices={FREE_SHIPPING}
-              />
-            </Field>
-            <Field
-              label="Origen del envío"
-              hint="Mercado Libre no filtra por ciudad ni radio: sus resultados son de todo el país y esto es lo más parecido a una ubicación."
-            >
-              <Select
-                value={draft.shipping_origin}
-                onChange={(value) => set('shipping_origin', value)}
-                choices={ML_SHIPPING_ORIGINS}
-              />
-            </Field>
-            <Field
-              label="Páginas de resultados"
-              hint="50 publicaciones por página. Por defecto se lee una."
-            >
-              <TextInput
-                value={draft.max_pages}
-                onChange={(value) => set('max_pages', value)}
-                placeholder="1"
-              />
-            </Field>
-          </div>
-        </>
+        <div className="form-grid">
+          {/* A lo ancho y primero, por lo mismo que en Facebook; los tres
+              campos cortos quedan juntos en la fila de abajo. */}
+          <Field
+            label="Estado del producto"
+            wide
+            {...mark('condition')}
+          >
+            <ChipSelect
+              values={draft.condition}
+              onChange={(values) => set('condition', values)}
+              choices={ML_CONDITIONS}
+            />
+          </Field>
+          <Field
+            label="Sitio"
+            {...mark('site')}
+          >
+            <Select
+              value={draft.site}
+              onChange={(value) => set('site', value)}
+              choices={[{ value: '', label: 'Chile' }, ...ML_SITES]}
+              changed={text('site')}
+            />
+          </Field>
+          <Field label="Envío gratis" {...mark('free_shipping')}>
+            <Select
+              value={draft.free_shipping}
+              onChange={(value) => set('free_shipping', value)}
+              choices={FREE_SHIPPING}
+              changed={text('free_shipping')}
+            />
+          </Field>
+          <Field
+            label="Páginas de resultados"
+            {...mark('max_pages')}
+          >
+            <TextInput
+              value={draft.max_pages}
+              onChange={(value) => set('max_pages', value)}
+              placeholder="1"
+              changed={text('max_pages')}
+            />
+          </Field>
+        </div>
       )}
 
       {(kind === 'lider' || kind === 'sodimac') && (
         <>
-          <h4 className="platform-config__title">Filtros de {specOf(kind).label}</h4>
-          <p className="form-note">
-            Es una <strong>tienda</strong>, no un marketplace: el catálogo entero, productos
-            nuevos, sin ubicación ni vendedor que filtrar. A cambio publica{' '}
-            <strong>stock</strong> y disponibilidad, que ninguna otra plataforma tiene — el
-            número que muestra {specOf(kind).label} es {specOf(kind).stock}.
-          </p>
           <div className="form-grid">
             <Field
               label="Solo lo que se puede comprar ahora"
-              wide
-              hint={
-                <>
-                  Descarta lo que la tienda declara sin stock. Apagado por defecto y a
-                  propósito: una publicación que la tienda <em>no etiquetó</em> no es lo mismo
-                  que una etiquetada sin stock, así que solo se descarta con un “no” explícito
-                  — de lo contrario esto vaciaría los resultados de una tienda que publica la
-                  disponibilidad únicamente en la ficha del producto.
-                </>
-              }
+              {...mark('in_stock_only')}
             >
               <label className="checkbox">
                 <input
@@ -448,28 +389,232 @@ function PlatformFields({
                 <span>Saltar lo que está sin stock</span>
               </label>
             </Field>
-            {specOf(kind).keys.includes('max_pages_retail') && (
+            {spec.keys.includes('max_pages_retail') && (
               <Field
                 label="Páginas de resultados"
-                hint="Vacío recorre el catálogo hasta que la tienda no dé más. Un número lo corta ahí. Unos 45 productos por página."
+                {...mark('max_pages_retail')}
               >
                 <TextInput
                   value={draft.max_pages_retail}
                   onChange={(value) => set('max_pages_retail', value)}
                   placeholder="todas"
+                  changed={text('max_pages_retail')}
                 />
               </Field>
             )}
           </div>
-          {kind === 'sodimac' && (
-            <p className="form-note">
-              Sodimac pagina en el navegador, no en el servidor: la página trae unos 56
-              productos y pedir la siguiente devuelve la misma. Por eso no hay campo de
-              páginas — una frase más específica ve más que un segundo pedido.
-            </p>
-          )}
         </>
       )}
+
+      <Field
+        label="Patrones de precios excluidos"
+        wide
+        hint="Listas guardadas en Ajustes. Se aplican antes que los precios de arriba."
+        {...mark('excluded_price_pattern_sets')}
+      >
+        <ChipSelect
+          values={draft.excluded_price_pattern_sets}
+          onChange={(values) => set('excluded_price_pattern_sets', values)}
+          choices={savedChoices}
+          onAdd={onNewPatternSet}
+          addLabel="Nueva lista"
+        />
+        {fromSets.length > 0 && (
+          <>
+            <p className="field__note">Aportan estos patrones:</p>
+            <PatternReadback patterns={fromSets} />
+          </>
+        )}
+        {duplicated.length > 0 && (
+          // Guardar no falla —el monitor deduplica al resolver— y por eso hay
+          // que decirlo acá: la copia se queda escrita en el archivo, y el día
+          // que alguien saque el patrón de la lista compartida esta búsqueda
+          // va a seguir excluyéndolo sin que nada lo explique. Va bajo las
+          // listas y no bajo los patrones sueltos porque esos pueden estar
+          // plegados, y un aviso plegado no avisa.
+          <p className="field__note field__note--warn">
+            {duplicated.map((pattern) => `“${pattern}”`).join(', ')}{' '}
+            {duplicated.length === 1 ? 'ya viene' : 'ya vienen'} de una lista guardada. Puedes
+            quitarlo de los patrones sueltos: el filtro no cambia.
+          </p>
+        )}
+      </Field>
+
+      {kind === 'facebook' && (
+        <More
+          summary="Más opciones de Facebook"
+          defaultOpen={
+            draft.seller_locations.length > 0 ||
+            Boolean(draft.category || draft.sort_by || draft.language) ||
+            draft.delivery_method.length > 0 ||
+            draft.availability.length > 0 ||
+            draft.excluded_price_patterns.length > 0
+          }
+        >
+          <div className="form-grid">
+            <Field
+              label="Ubicación del vendedor"
+              {...mark('seller_locations')}
+            >
+              <TagInput
+                values={draft.seller_locations}
+                onChange={(values) => set('seller_locations', values)}
+                placeholder="Escribe y presiona Enter"
+                changed={text('seller_locations')}
+                baseline={baseline?.seller_locations}
+              />
+            </Field>
+            <Field label="Categoría" hint="Id de categoría. Vacío es todas." {...mark('category')}>
+              <Select
+                value={draft.category}
+                onChange={(value) => set('category', value)}
+                choices={CATEGORIES}
+                changed={text('category')}
+              />
+            </Field>
+            <Field label="Orden de los resultados" {...mark('sort_by')}>
+              <Select
+                value={draft.sort_by}
+                onChange={(value) => set('sort_by', value)}
+                choices={SORT_BY}
+                changed={text('sort_by')}
+              />
+            </Field>
+            <Field label="Forma de entrega" {...mark('delivery_method')}>
+              <PhaseSelect
+                values={draft.delivery_method}
+                onChange={(values) => set('delivery_method', values)}
+                choices={DELIVERY_METHODS}
+              />
+            </Field>
+            <Field label="Disponibilidad" {...mark('availability')}>
+              <PhaseSelect
+                values={draft.availability}
+                onChange={(values) => set('availability', values)}
+                choices={AVAILABILITY}
+              />
+            </Field>
+            <Field
+              label="Idioma de Facebook"
+              {...mark('language')}
+            >
+              <TextInput
+                value={draft.language}
+                onChange={(value) => set('language', value)}
+                placeholder={DEFAULT_FACEBOOK_LANGUAGE}
+                changed={text('language')}
+              />
+            </Field>
+            {loosePatterns}
+          </div>
+        </More>
+      )}
+
+      {kind === 'mercadolibre' && (
+        <More
+          summary="Más opciones de Mercado Libre"
+          defaultOpen={Boolean(draft.shipping_origin) || draft.excluded_price_patterns.length > 0}
+        >
+          <div className="form-grid">
+            <Field
+              label="Origen del envío"
+              {...mark('shipping_origin')}
+            >
+              <Select
+                value={draft.shipping_origin}
+                onChange={(value) => set('shipping_origin', value)}
+                choices={ML_SHIPPING_ORIGINS}
+                changed={text('shipping_origin')}
+              />
+            </Field>
+            {loosePatterns}
+          </div>
+        </More>
+      )}
+
+      {(kind === 'lider' || kind === 'sodimac') && (
+        <More
+          summary={`Más opciones de ${spec.label}`}
+          defaultOpen={draft.excluded_price_patterns.length > 0}
+        >
+          <div className="form-grid">{loosePatterns}</div>
+        </More>
+      )}
+    </div>
+  )
+}
+
+/**
+ * A score from 1 to 5 as the design's segmented control, keeping what
+ * `PhaseSelect` can say: no minimum at all, or a second value for every
+ * search after the first.
+ */
+function ScorePicker({
+  values,
+  onChange,
+}: {
+  values: string[]
+  onChange: (values: string[]) => void
+}) {
+  const first = values[0] ?? ''
+  const hasLater = values.length > 1
+  const later = values[1] ?? ''
+
+  function row(current: string, pick: (value: string) => void, label: string, blank: boolean) {
+    return (
+      <div className="segmented" role="radiogroup" aria-label={label}>
+        {blank && (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={current === ''}
+            className={`segmented__item${current === '' ? ' is-on' : ''}`}
+            onClick={() => pick('')}
+          >
+            Sin mínimo
+          </button>
+        )}
+        {RATINGS.map((choice) => (
+          <button
+            type="button"
+            role="radio"
+            key={choice.value}
+            aria-checked={current === choice.value}
+            aria-label={choice.label}
+            className={`segmented__item${current === choice.value ? ' is-on' : ''}`}
+            onClick={() => pick(choice.value)}
+          >
+            {choice.value}
+          </button>
+        ))}
+      </div>
+    )
+  }
+
+  return (
+    <div className="phase-select">
+      {row(
+        first,
+        (value) => {
+          if (!value) onChange([])
+          else onChange(hasLater ? [value, later || value] : [value])
+        },
+        'Puntaje mínimo',
+        true,
+      )}
+      {first && (
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={hasLater}
+            onChange={(event) => onChange(event.target.checked ? [first, first] : [first])}
+          />
+          <span>Usar otro valor en las búsquedas siguientes</span>
+        </label>
+      )}
+      {first &&
+        hasLater &&
+        row(later, (value) => onChange([first, value]), 'Puntaje mínimo en las siguientes', false)}
     </div>
   )
 }
@@ -493,8 +638,16 @@ interface SearchFormProps {
   error: string | null
   onSubmit: (draft: SearchDraft) => void
   onCancel: () => void
-  /** Take the user to where recipients and AI services are managed. */
-  onOpenSettings: () => void
+  /** Names of `[notification.*]` sections, for the new-user modal. */
+  notifications: string[]
+  /**
+   * Crear un usuario, un servicio de IA o una lista de patrones sin salir del
+   * formulario: cada uno abre el mismo modal de Ajustes y guarda en el acto, y
+   * lo creado queda marcado en esta búsqueda. Devuelven el rechazo, o null.
+   */
+  onCreateUser: (draft: UserDraft) => Promise<string | null>
+  onCreateAiService: (draft: AiServiceDraft) => Promise<string | null>
+  onCreatePricePatternSet: (draft: PricePatternSetDraft) => Promise<string | null>
 }
 
 export function SearchForm({
@@ -509,11 +662,37 @@ export function SearchForm({
   error,
   onSubmit,
   onCancel,
-  onOpenSettings,
+  notifications,
+  onCreateUser,
+  onCreateAiService,
+  onCreatePricePatternSet,
 }: SearchFormProps) {
   const [draft, setDraft] = useState<SearchDraft>(initial)
+  // Qué modal de creación está abierto; el de patrones recuerda para qué
+  // plataforma se abrió, que es donde la lista nueva queda marcada.
+  const [creating, setCreating] = useState<
+    null | { kind: 'user' } | { kind: 'ai' } | { kind: 'patterns'; marketplace: string }
+  >(null)
   const [localError, setLocalError] = useState<string | null>(null)
-  const [openPlatform, setOpenPlatform] = useState<string | null>(null)
+  // Whether the schedule switch is on. Kept apart from the draft because "on,
+  // nothing written yet" is a real state of the form — the moment between
+  // flipping the switch and typing the interval — and the draft cannot hold
+  // it: an empty schedule *is* the inherited one.
+  const [ownSchedule, setOwnSchedule] = useState(hasSchedule(initial.schedule))
+  // Bumped to remount the fields whose half-typed text lives in their own
+  // state (a tag being typed, "18:0" in the times), so "Descartar" and turning
+  // the schedule off really leave nothing behind.
+  const [resetKey, setResetKey] = useState(0)
+  const [scheduleKey, setScheduleKey] = useState(0)
+
+  // In a new search everything differs from nothing: marks only make sense
+  // against something that was already in the file.
+  const editing = Boolean(initial.name)
+  const labels = Object.fromEntries(
+    marketplaces.map((marketplace) => [marketplace.name, specOf(marketplace.kind).label]),
+  )
+  const changes = editing ? searchChanges(initial, draft, labels) : []
+  const mark = editing ? markFrom(changeIndex(changes)) : NO_MARK
 
   function set<K extends keyof SearchDraft>(key: K, value: SearchDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }))
@@ -526,8 +705,21 @@ export function SearchForm({
     }))
   }
 
-  function scheduled(): SearchDraft {
-    return draft
+  function toggleSchedule(on: boolean) {
+    setOwnSchedule(on)
+    if (!on) {
+      // Off deletes the keys, never copies the global values: a copy would
+      // stop following [monitor] while looking exactly like a search that does.
+      set('schedule', emptySchedule())
+      setScheduleKey((key) => key + 1)
+    }
+  }
+
+  function discard() {
+    setDraft(initial)
+    setOwnSchedule(hasSchedule(initial.schedule))
+    setLocalError(null)
+    setResetKey((key) => key + 1)
   }
 
   function submit() {
@@ -537,338 +729,460 @@ export function SearchForm({
         return platform ? validatePlatformDraft(platform, marketplace.kind, CURRENCIES) : null
       })
       .find(Boolean)
-    const next = scheduled()
-    const problem = validateDraft(next) || platformProblem || null
+    // The switch on with nothing written would save no schedule at all — the
+    // search would quietly keep following the global one while the form said
+    // it had its own.
+    const scheduleProblem =
+      ownSchedule && !hasSchedule(draft.schedule)
+        ? 'Falta completar 1 campo en Programación.'
+        : null
+    const problem = validateDraft(draft) || platformProblem || scheduleProblem || null
     setLocalError(problem)
-    if (!problem) onSubmit(next)
+    if (!problem) onSubmit(draft)
   }
 
+  const words = (
+    key:
+      | 'keywords'
+      | 'antikeywords'
+      | 'keywords_title'
+      | 'antikeywords_title'
+      | 'keywords_description'
+      | 'antikeywords_description'
+      | 'exclude_sellers',
+    label: string,
+    hint?: string,
+    placeholder = 'Agregar palabra',
+  ) => (
+    <Field label={label} hint={hint} count={draft[key].length} {...mark(key)}>
+      <TagInput
+        values={draft[key]}
+        onChange={(values) => set(key, values)}
+        placeholder={placeholder}
+        changed={mark(key).changed}
+        baseline={editing ? initial[key] : undefined}
+      />
+    </Field>
+  )
+
+  const problem = localError ?? error
+  const hiddenChanges = changes.length - SHOWN_CHANGES
+
+  // Lo recién creado queda marcado en la búsqueda, sin duplicarlo si ya estaba.
+  const withName = (list: string[], name: string) => (list.includes(name) ? list : [...list, name])
+
+  const creator =
+    creating?.kind === 'user' ? (
+      <NewUserModal
+        taken={users}
+        notifications={notifications}
+        onSave={onCreateUser}
+        onCreated={(name) => setDraft((current) => ({ ...current, notify: withName(current.notify, name) }))}
+        onClose={() => setCreating(null)}
+      />
+    ) : creating?.kind === 'ai' ? (
+      <NewAiServiceModal
+        taken={ais}
+        onSave={onCreateAiService}
+        onCreated={(name) => setDraft((current) => ({ ...current, ai: withName(current.ai, name) }))}
+        onClose={() => setCreating(null)}
+      />
+    ) : creating?.kind === 'patterns' ? (
+      <NewPricePatternSetModal
+        onSave={onCreatePricePatternSet}
+        onCreated={(name) => {
+          const target = creating.marketplace
+          setDraft((current) => {
+            const platform = current.platforms[target]
+            if (!platform) return current
+            return {
+              ...current,
+              platforms: {
+                ...current.platforms,
+                [target]: {
+                  ...platform,
+                  excluded_price_pattern_sets: withName(platform.excluded_price_pattern_sets, name),
+                },
+              },
+            }
+          })
+        }}
+        onClose={() => setCreating(null)}
+      />
+    ) : null
+
   return (
+    <>
     <form
-      className="form"
+      className="form search-form"
       onSubmit={(event) => {
         event.preventDefault()
         submit()
       }}
     >
-      {(localError || error) && (
-        <div className="form-error" role="alert">
-          {localError ?? error}
-        </div>
-      )}
-
-      <fieldset className="form-group">
-        <legend className="form-group__title">Información del producto</legend>
-        <p className="panel__text">
-          Qué se busca y qué se descarta. Las reglas de palabras miran título y descripción
-          juntos; las que dicen “en el título” o “en la descripción” miran una sola mitad, y en
-          las tiendas las de título se resuelven desde la grilla sin abrir la ficha.
-        </p>
-        <div className="form-grid">
-          <Field
-            label="Nombre"
-            hint="Identifica la búsqueda y es el nombre del grupo en los resultados. Cambiarlo separa los resultados nuevos de los ya guardados."
-          >
-            <TextInput
-              value={draft.name}
-              onChange={(value) => set('name', value)}
-              placeholder="ps5"
-            />
-          </Field>
-          <Field
-            label="Frases de búsqueda"
-            hint="Lo que se escribe en el buscador de cada plataforma. Cada frase se busca por separado."
-          >
-            <TagInput
-              values={draft.search_phrases}
-              onChange={(values) => set('search_phrases', values)}
-              placeholder="Escribe y Enter…"
-            />
-          </Field>
-          <Field
-            label="Palabras obligatorias"
-            hint="Se descarta la publicación si ni el título ni la descripción contienen alguna. Acepta AND, OR y NOT."
-          >
-            <TagInput
-              values={draft.keywords}
-              onChange={(values) => set('keywords', values)}
-              placeholder="Escribe y Enter…"
-            />
-          </Field>
-          <Field
-            label="Palabras excluidas"
-            hint="Descarta si alguna aparece en el título o en la descripción. Las descartadas no se borran: quedan en el grupo, marcadas y fuera de los precios."
-          >
-            <TagInput
-              values={draft.antikeywords}
-              onChange={(values) => set('antikeywords', values)}
-              placeholder="Escribe y Enter…"
-            />
-          </Field>
-          <Field
-            label="Palabras obligatorias en el título"
-            hint="Igual que la de arriba, pero solo el título: “PS5” en el título es la consola; en la descripción puede ser un juego “para PS5”."
-          >
-            <TagInput
-              values={draft.keywords_title}
-              onChange={(values) => set('keywords_title', values)}
-              placeholder="Escribe y Enter…"
-            />
-          </Field>
-          <Field
-            label="Palabras excluidas en el título"
-            hint="Resuelve “no busco fundas”: toda consola menciona una funda en algún rincón de la descripción."
-          >
-            <TagInput
-              values={draft.antikeywords_title}
-              onChange={(values) => set('antikeywords_title', values)}
-              placeholder="Escribe y Enter…"
-            />
-          </Field>
-          <Field
-            label="Palabras obligatorias en la descripción"
-            hint="Solo la descripción. Obliga a abrir cada ficha, así que una tienda la lee más lento."
-          >
-            <TagInput
-              values={draft.keywords_description}
-              onChange={(values) => set('keywords_description', values)}
-              placeholder="Escribe y Enter…"
-            />
-          </Field>
-          <Field
-            label="Palabras excluidas en la descripción"
-            hint="Solo la descripción."
-          >
-            <TagInput
-              values={draft.antikeywords_description}
-              onChange={(values) => set('antikeywords_description', values)}
-              placeholder="Escribe y Enter…"
-            />
-          </Field>
-          <Field
-            label="Vendedores excluidos"
-            hint="Nombres de vendedor tal como aparecen. Sirve para la tienda que republica lo mismo cada semana."
-          >
-            <TagInput
-              values={draft.exclude_sellers}
-              onChange={(values) => set('exclude_sellers', values)}
-              placeholder="Escribe y Enter…"
-            />
-          </Field>
-          <Field
-            label="Descripción para la IA"
-            hint="Lo que la IA usa para saber si la publicación es lo que buscas. Cuanto más concreta, mejor la nota."
-            wide
-          >
-            <TextArea
-              value={draft.description}
-              onChange={(value) => set('description', value)}
-              placeholder="Una PS5 con lector de discos, en buen estado, con al menos un control."
-            />
-          </Field>
-        </div>
-      </fieldset>
-
-      <fieldset className="form-group">
-        <legend className="form-group__title">Notificaciones e IA</legend>
-        <p className="panel__text">
-          A quién avisar y quién pone nota. Los usuarios y los servicios se crean en Ajustes; acá
-          solo se eligen.
-        </p>
-        <div className="form-grid">
-          <Field
-            label="Notificar a"
-            hint={
-              users.length ? (
-                'Una búsqueda puede avisar a varios. Sin nadie elegido, encuentra igual pero no avisa.'
-              ) : (
-                <>
-                  Todavía no hay a quién avisar.{' '}
-                  <button type="button" className="link-btn" onClick={onOpenSettings}>
-                    Crear un usuario
-                  </button>
-                </>
-              )
-            }
-          >
-            <ChipSelect
-              values={draft.notify}
-              onChange={(values) => set('notify', values)}
-              choices={users.map((user) => ({ value: user, label: user }))}
-            />
-          </Field>
-          <Field
-            label="Servicios de IA"
-            hint={
-              ais.length ? (
-                'Quién evalúa cada publicación de 1 a 5. Sin servicio, no hay nota y el puntaje mínimo no aplica.'
-              ) : (
-                <>
-                  Sin servicios de IA las publicaciones se guardan y notifican sin evaluar.{' '}
-                  <button type="button" className="link-btn" onClick={onOpenSettings}>
-                    Configurar uno
-                  </button>
-                </>
-              )
-            }
-          >
-            <ChipSelect
-              values={draft.ai}
-              onChange={(values) => set('ai', values)}
-              choices={ais.map((ai) => ({ value: ai, label: ai }))}
-            />
-          </Field>
-          <Field
-            label="Puntaje mínimo de la IA"
-            hint="Solo se notifica si la IA le pone al menos este puntaje."
-          >
-            <PhaseSelect
-              values={draft.rating}
-              onChange={(values) => set('rating', values)}
-              choices={RATINGS}
-            />
-          </Field>
-        </div>
-
-        <div className="form-grid">
-          <Field
-            label="Criterio de evaluación"
-            hint="Reemplaza la frase que le dice a la IA qué mirar. Vacío usa la de siempre: qué tan bien calza, precio, año, estado y credibilidad del vendedor."
-          >
-            <TextArea
-              value={draft.prompt}
-              onChange={(value) => set('prompt', value)}
-              placeholder="Prioriza consolas con lector de discos y control incluido."
-            />
-          </Field>
-          <Field
-            label="Instrucciones adicionales"
-            hint="Se agrega después del criterio, sin reemplazar nada."
-          >
-            <TextArea
-              value={draft.extra_prompt}
-              onChange={(value) => set('extra_prompt', value)}
-              placeholder="Desconfía de publicaciones sin fotos propias."
-            />
-          </Field>
-          <Field
-            label="Escala de puntuación"
-            hint="Reemplaza qué significa cada nota del 1 al 5. Mantén el formato final “Rating <1-5>: <resumen>”, que es lo que el monitor lee."
-          >
-            <TextArea
-              value={draft.rating_prompt}
-              onChange={(value) => set('rating_prompt', value)}
-            />
-          </Field>
-        </div>
-      </fieldset>
-
-      <fieldset className="form-group">
-        <legend className="form-group__title">Plataformas</legend>
-        <p className="panel__text">
-          Dónde corre esta búsqueda y qué le pide a cada una. Los marketplaces vienen encendidos;
-          las tiendas se encienden por búsqueda, porque quien vigila una consola usada no quiere
-          una página de cajas nuevas a precio de lista.
-        </p>
-
-        <div className="platform-list">
-          {marketplaces.map((marketplace) => {
-            const spec = specOf(marketplace.kind)
-            const platform = draft.platforms[marketplace.name] ?? emptyPlatformDraft(false)
-            const open = openPlatform === marketplace.name
-            const summary = platformSummary(platform, marketplace.kind)
-            return (
-              <div
-                className={`platform-item${platform.enabled ? ' is-on' : ''}`}
-                key={marketplace.name}
+      <div className="form-sections" key={resetKey}>
+        <FormSection
+          title="Producto"
+          text="Qué se busca. El nombre agrupa los resultados."
+        >
+          <div className="panel form-section__panel">
+            <div className="form-grid">
+              <Field
+                label="Nombre"
+                {...mark('name')}
               >
-                <div className="platform-item__head">
-                  <label className="checkbox platform-item__switch">
-                    <input
-                      type="checkbox"
-                      checked={platform.enabled}
-                      onChange={(event) =>
-                        setPlatform(marketplace.name, {
-                          ...platform,
-                          enabled: event.target.checked,
-                        })
-                      }
-                    />
-                    <span className="platform-item__text">
-                      <span className="platform-item__name">{spec.label}</span>
-                      <span className="platform-item__fact">
-                        {platform.enabled ? summary || spec.scope : 'No se busca aquí'}
+                <TextInput
+                  value={draft.name}
+                  onChange={(value) => set('name', value)}
+                  placeholder="PlayStation 5 Slim"
+                  changed={mark('name').changed}
+                />
+              </Field>
+              <Field
+                label="Frases de búsqueda"
+                wide
+                count={draft.search_phrases.length}
+                hint="Cada frase es una búsqueda aparte en cada plataforma."
+                {...mark('search_phrases')}
+              >
+                <TagInput
+                  values={draft.search_phrases}
+                  onChange={(values) => set('search_phrases', values)}
+                  placeholder="Escribe y presiona Enter"
+                  changed={mark('search_phrases').changed}
+                  baseline={editing ? initial.search_phrases : undefined}
+                />
+              </Field>
+            </div>
+          </div>
+        </FormSection>
+
+        <FormSection
+          title="Plataformas"
+          text="Dónde busca y con qué filtros. Los marketplaces vienen encendidos; las tiendas, solo si las activas."
+        >
+          <div className="platform-list">
+            {marketplaces.map((marketplace) => {
+              const spec = specOf(marketplace.kind)
+              const platform = draft.platforms[marketplace.name] ?? emptyPlatformDraft(false)
+              const prefix = `platforms.${marketplace.name}.`
+              const enabledMark = mark(`${prefix}enabled`)
+              return (
+                <div
+                  className={`panel platform-box${platform.enabled ? ' is-on' : ''}`}
+                  key={marketplace.name}
+                >
+                  <div className="platform-box__head">
+                    <label className="platform-box__switch">
+                      <Switch
+                        checked={platform.enabled}
+                        label={`Buscar en ${spec.label}`}
+                        onChange={(enabled) =>
+                          setPlatform(marketplace.name, { ...platform, enabled })
+                        }
+                      />
+                      <span className="platform-box__name">
+                        {spec.label}
+                        {enabledMark.changed && <span className="mark" aria-hidden="true" />}
                       </span>
+                    </label>
+                    <span className="platform-box__fact">
+                      {platform.enabled ? null : 'Apagada: no busca aquí'}
+                      {enabledMark.changed && (
+                        <span className="form-field__change"> · {enabledMark.changeNote}</span>
+                      )}
                     </span>
-                  </label>
-                  <button
-                    type="button"
-                    className={`btn btn--small${open ? '' : ' btn--ghost'}`}
-                    disabled={!platform.enabled}
-                    aria-expanded={open}
-                    onClick={() => setOpenPlatform(open ? null : marketplace.name)}
-                  >
-                    {open ? 'Cerrar' : 'Configurar'}
-                  </button>
+                  </div>
+                  {platform.enabled && (
+                    <div className="platform-box__body">
+                      <PlatformFields
+                        kind={marketplace.kind}
+                        draft={platform}
+                        onChange={(value) => setPlatform(marketplace.name, value)}
+                        regions={regions}
+                        pricePatternSets={pricePatternSets}
+                        mark={(key) => mark(`${prefix}${key}`)}
+                        baseline={editing ? (initial.platforms[marketplace.name] ?? null) : null}
+                        onNewPatternSet={() =>
+                          setCreating({ kind: 'patterns', marketplace: marketplace.name })
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
-                {open && platform.enabled && (
-                  <PlatformFields
-                    kind={marketplace.kind}
-                    draft={platform}
-                    onChange={(value) => setPlatform(marketplace.name, value)}
-                    regions={regions}
-                    pricePatternSets={pricePatternSets}
-                  />
+              )
+            })}
+          </div>
+        </FormSection>
+
+        <FormSection
+          title="Palabras"
+          text="Filtran los resultados después de buscar. Las de solo título se resuelven sin abrir la ficha, así que son las más rápidas."
+        >
+          <div className="panel form-section__panel">
+            <div className="form-grid">
+              {words(
+                'keywords',
+                'Tiene que mencionar',
+                'En título o descripción. Acepta AND, OR y NOT.',
+              )}
+              {words(
+                'antikeywords',
+                'Descartar si menciona',
+                'En título o descripción.',
+              )}
+              {words(
+                'keywords_title',
+                'Tiene que mencionar en el título',
+              )}
+              {words(
+                'antikeywords_title',
+                'Descartar si el título menciona',
+              )}
+            </div>
+            <More
+              summary="Reglas solo para la descripción y vendedores excluidos"
+              defaultOpen={
+                draft.keywords_description.length > 0 ||
+                draft.antikeywords_description.length > 0 ||
+                draft.exclude_sellers.length > 0
+              }
+            >
+              <div className="form-grid">
+                {words(
+                  'keywords_description',
+                  'Tiene que mencionar en la descripción',
+                )}
+                {words(
+                  'antikeywords_description',
+                  'Descartar si la descripción menciona',
+                )}
+                {words(
+                  'exclude_sellers',
+                  'Vendedores excluidos',
+                  undefined,
+                  'Nombre del vendedor',
                 )}
               </div>
-            )
-          })}
-        </div>
-      </fieldset>
+            </More>
+          </div>
+        </FormSection>
 
+        <FormSection
+          title="Avisos"
+          text="A quién le llegan los avisos de esta búsqueda. Qué se avisa se decide en Ajustes, para todas."
+        >
+          <div className="panel form-section__panel">
+            <Field
+              label="Notificar a"
+              hint={users.length ? 'Usuarios definidos en Ajustes.' : 'Todavía no hay a quién avisar.'}
+              {...mark('notify')}
+            >
+              <ChipSelect
+                values={draft.notify}
+                onChange={(values) => set('notify', values)}
+                choices={users.map((user) => ({ value: user, label: user }))}
+                onAdd={() => setCreating({ kind: 'user' })}
+                addLabel="Nuevo usuario"
+              />
+            </Field>
+          </div>
+        </FormSection>
 
-      <fieldset className="form-group">
-        <legend className="form-group__title">Programación de esta búsqueda</legend>
-        <p className="panel__text">
-          Normalmente no hace falta tocar nada: esta búsqueda corre con la programación general
-          (<strong>{globalSchedule}</strong>), la misma que todas. Enciende algo aquí solo si
-          quieres que esta corra a otro ritmo — entonces se usa <em>únicamente</em> lo de abajo y
-          la general deja de aplicarle. Apagarlo todo la devuelve a la general, sin copiarle
-          ningún valor.
-        </p>
+        <FormSection
+          title="Filtro con IA"
+          text="Opcional. La IA lee cada publicación nueva, le da una nota y descarta las que no llegan al mínimo."
+        >
+          <div className="panel form-section__panel">
+            <Field
+              label="Servicios de IA"
+              hint={
+                ais.length
+                  ? undefined
+                  : 'Sin servicios de IA las publicaciones se guardan y notifican sin evaluar.'
+              }
+              {...mark('ai')}
+            >
+              <ChipSelect
+                values={draft.ai}
+                onChange={(values) => set('ai', values)}
+                choices={ais.map((ai) => ({ value: ai, label: ai }))}
+                onAdd={() => setCreating({ kind: 'ai' })}
+                addLabel="Nuevo servicio"
+              />
+            </Field>
+            <Field
+              label="Nota mínima para quedarse"
+              hint="De 1 a 5. Con 3, se quedan las aceptables o mejores."
+              {...mark('rating')}
+            >
+              <ScorePicker values={draft.rating} onChange={(values) => set('rating', values)} />
+            </Field>
+            <Field
+              label="Qué buscas, en tus palabras"
+              hint="La IA compara cada publicación con esto."
+              {...mark('description')}
+            >
+              <TextArea
+                value={draft.description}
+                onChange={(value) => set('description', value)}
+                placeholder="Una PS5 con lector de discos, en buen estado, con al menos un control."
+                changed={mark('description').changed}
+              />
+            </Field>
+            <More
+              summary="Criterio, instrucciones y escala"
+              defaultOpen={Boolean(
+                draft.prompt.trim() || draft.extra_prompt.trim() || draft.rating_prompt.trim(),
+              )}
+            >
+              <div className="form-grid">
+                <Field
+                  label="Criterio de evaluación"
+                  {...mark('prompt')}
+                >
+                  <TextArea
+                    value={draft.prompt}
+                    onChange={(value) => set('prompt', value)}
+                    placeholder="Prioriza consolas con lector de discos y control incluido."
+                    changed={mark('prompt').changed}
+                  />
+                </Field>
+                <Field
+                  label="Instrucciones adicionales"
+                  {...mark('extra_prompt')}
+                >
+                  <TextArea
+                    value={draft.extra_prompt}
+                    onChange={(value) => set('extra_prompt', value)}
+                    placeholder="Desconfía de publicaciones sin fotos propias."
+                    changed={mark('extra_prompt').changed}
+                  />
+                </Field>
+                <Field
+                  label="Escala de puntuación"
+                  wide
+                  hint="Mantén el formato final “Rating <1-5>: <resumen>”."
+                  {...mark('rating_prompt')}
+                >
+                  <TextArea
+                    value={draft.rating_prompt}
+                    onChange={(value) => set('rating_prompt', value)}
+                    changed={mark('rating_prompt').changed}
+                  />
+                </Field>
+              </div>
+            </More>
+          </div>
+        </FormSection>
 
-        {/* El veredicto antes de los campos, como el "En marcha ahora" de
-            Ajustes: es la misma pregunta con el mismo aspecto. */}
-        <div className="panel__row">
-          {hasSchedule(draft.schedule) ? (
-            <span className="badge badge--accent">
-              Esta búsqueda tiene programación propia: ignora la general.
+        <FormSection
+          title="Programación"
+          text="Cuándo corre esta búsqueda. Si no le das una propia, sigue la general de Ajustes."
+        >
+          <div className="panel form-section__panel">
+            <div className="opt">
+              <Switch
+                checked={ownSchedule}
+                onChange={toggleSchedule}
+                label="Usar una programación propia"
+              />
+              <div className="opt__text">
+                <span className="opt__title">
+                  Usar una programación propia
+                  {mark('schedule').changed && <span className="mark" aria-hidden="true" />}
+                </span>
+                <span className="form-field__hint">
+                  {ownSchedule
+                    ? 'Deja de seguir la general por completo, aunque después la cambies.'
+                    : `Apagado: sigue la general de Ajustes, ahora ${globalSchedule}.`}
+                </span>
+                {mark('schedule').changed && (
+                  <span className="form-field__change">{mark('schedule').changeNote}</span>
+                )}
+              </div>
+            </div>
+            <fieldset className="schedule-fields" disabled={!ownSchedule}>
+              <SchedulePicker
+                key={scheduleKey}
+                draft={draft.schedule}
+                onChange={(schedule) => set('schedule', schedule)}
+                intervalLabel="Cada"
+                maxIntervalLabel="Como máximo cada"
+                timesHint="Horas fijas, separadas por coma. Vacío es todo el día."
+                placeholders={['20m', '60m', '08:00, 20:00']}
+              />
+            </fieldset>
+          </div>
+        </FormSection>
+      </div>
+
+      <div
+        className="savebar"
+        role="region"
+        aria-label={editing ? 'Cambios sin guardar' : 'Crear búsqueda'}
+      >
+        <div className="savebar__text">
+          {problem && (
+            <div className="form-error savebar__error" role="alert">
+              {problem}
+            </div>
+          )}
+          {!editing ? (
+            <span className="savebar__lead">
+              Se guarda en config.toml y corre en la próxima ronda.
             </span>
+          ) : changes.length === 0 ? (
+            <span className="savebar__lead">Sin cambios sin guardar.</span>
           ) : (
-            <span className="badge badge--muted">
-              Sin programación propia: usa la general ({globalSchedule}).
-            </span>
+            <>
+              <strong className="savebar__count">
+                {changes.length === 1
+                  ? '1 cambio sin guardar'
+                  : `${changes.length} cambios sin guardar`}
+              </strong>
+              <ul className="savebar__changes">
+                {changes.slice(0, SHOWN_CHANGES).map((change) => (
+                  <li key={change.key} className="chip">
+                    {change.summary}
+                  </li>
+                ))}
+                {hiddenChanges > 0 && (
+                  <li className="chip chip--muted">
+                    {hiddenChanges === 1 ? 'y 1 más' : `y ${hiddenChanges} más`}
+                  </li>
+                )}
+              </ul>
+            </>
           )}
         </div>
-
-        <SchedulePicker
-          draft={draft.schedule}
-          onChange={(schedule) => set('schedule', schedule)}
-          intervalHint="Cada cuánto vuelve a buscar. Minutos (m), horas (h) o días (d)."
-          maxIntervalHint="Si lo pones, el monitor espera un tiempo al azar entre los dos, para no parecer un robot."
-          timesHint="Hora del primer ciclo del día; varias, separadas por coma. Vacío es apenas arranca."
-          placeholders={['10m', '20m', '18:00, 22:30']}
-        />
-      </fieldset>
-
-      <div className="form-actions">
-        <button type="button" className="btn" onClick={onCancel} disabled={saving}>
-          Cancelar
-        </button>
-        <button type="submit" className="btn btn--primary" disabled={saving}>
-          {saving ? 'Guardando…' : 'Guardar búsqueda'}
-        </button>
+        <div className="savebar__actions">
+          <button type="button" className="btn" onClick={onCancel} disabled={saving}>
+            Cancelar
+          </button>
+          {editing && changes.length > 0 && (
+            <button type="button" className="btn" onClick={discard} disabled={saving}>
+              Descartar
+            </button>
+          )}
+          <button type="submit" className="btn btn--primary" disabled={saving}>
+            {saving ? (
+              'Guardando…'
+            ) : editing ? (
+              'Guardar cambios'
+            ) : (
+              <>
+                <Icon name="plus" size={16} />
+                Crear búsqueda
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </form>
+    {/* Fuera del <form>: el modal trae el suyo, y un formulario dentro de otro
+        es HTML inválido — su botón enviaría la búsqueda. */}
+    {creator}
+    </>
   )
 }

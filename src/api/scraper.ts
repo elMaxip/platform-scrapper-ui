@@ -213,6 +213,16 @@ export interface UpdatesState {
   schedule?: ReviewScheduleState | null
   /** Which lane the review runs on: `updates` when it has one of its own. */
   lane?: string | null
+  /**
+   * How far the round under way has got: listings read so far out of the
+   * batch it took up.
+   *
+   * Unlike a search — whose last page nobody knows until it is reached — a
+   * review round knows its size the moment it builds its queue, so this is the
+   * one progress bar the screen can draw without inventing a total. Null
+   * between rounds; absent on an older monitor.
+   */
+  progress?: { done: number; total: number } | null
 }
 
 /**

@@ -1,0 +1,502 @@
+/* busqueda-form: el editor de una búsqueda y los controles de formulario
+   compartidos (form.tsx), sobre la base de index.css.
+
+   Lo genérico (.form-field, .tag-input, .chip-select__option, .switch, .more,
+   .form-section) vale también para Ajustes y Nuevo seguimiento, que usan los
+   mismos componentes; lo que lleva .search-form es solo de esta pantalla. */
+
+/* ---- Campo -------------------------------------------------------------- */
+
+.form-field {
+  gap: 6px;
+}
+
+.form-field__label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.form-field__count {
+  font-weight: 400;
+  color: var(--text-dim);
+}
+
+.form-field__hint {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Un <select> con la flecha del diseño, dibujada en el fondo para no envolver
+   el control en otro elemento (los demás formularios lo usan tal cual). */
+.form-field .select {
+  appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238a8a8a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+
+.input:disabled,
+.select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---- Lista de etiquetas -------------------------------------------------- */
+
+.tag-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* La caja: arriba donde se escribe, abajo los chips, separados por una línea. */
+.tag-input {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 0;
+  min-height: 40px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg-soft);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-sm);
+}
+
+.tag-input:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.tag-input:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-color: rgba(232, 149, 90, 0.5);
+}
+
+.tag-input__entry {
+  flex: none;
+  width: 100%;
+  height: 38px;
+  min-width: 0;
+  padding: 0 12px;
+  font-size: 15px;
+}
+
+.tag-input__entry::placeholder {
+  color: var(--text-dim);
+}
+
+.tag-input__entry:focus-visible {
+  outline: none;
+}
+
+.tag-input__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-content: flex-start;
+  padding: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* Muchas: unas tres filas y un desvanecido abajo que dice "hay más". */
+.tag-input__list.is-folded {
+  max-height: 118px;
+  overflow-y: auto;
+  -webkit-mask-image: linear-gradient(180deg, #000 78%, transparent);
+  mask-image: linear-gradient(180deg, #000 78%, transparent);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 7px 0 10px;
+  border-radius: var(--radius-chip);
+  font-size: 13px;
+  font-weight: 400;
+  color: #bdbdbd;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+/* Una que no estaba cuando se abrió el formulario. */
+.tag--new {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+.tag__remove {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  color: var(--text-dim);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.tag__remove:hover {
+  color: var(--text);
+}
+
+.tag-field__more {
+  align-self: flex-end;
+  font-weight: 500;
+}
+
+/* ---- Elegir de una lista fija ------------------------------------------- */
+
+.chip-select {
+  gap: 6px;
+}
+
+.chip-select__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 400;
+  color: #bdbdbd;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.chip-select__option:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.chip-select__add {
+  color: var(--text-dim);
+  background: transparent;
+  border-style: dashed;
+}
+
+.chip-select__option.is-active {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+/* ---- Interruptor --------------------------------------------------------- */
+
+.switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  background: #262626;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.switch:checked {
+  background: var(--accent-fill);
+  border-color: #f2b083;
+}
+
+.switch:checked::after {
+  background: var(--text-on-accent);
+  transform: translateX(16px);
+}
+
+.switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Una opción con interruptor: el control a la izquierda, su frase al lado. */
+.opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.opt__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.opt__title {
+  font-weight: 500;
+  color: var(--text);
+}
+
+/* ---- Opciones plegadas ---------------------------------------------------- */
+
+details.more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #f0ad7c;
+  list-style: none;
+  cursor: pointer;
+}
+
+details.more > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.more > summary svg {
+  transition: transform 0.15s ease;
+}
+
+details.more[open] > summary svg {
+  transform: rotate(90deg);
+}
+
+details.more > summary:hover {
+  color: var(--accent-text);
+}
+
+.more__body {
+  margin-top: 16px;
+}
+
+/* ---- Sección: título y porqué a la izquierda, campos a la derecha -------- */
+
+.form-sections {
+  display: flex;
+  flex-direction: column;
+}
+
+.form-section {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 40px;
+  padding: 28px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.form-section:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.form-section__intro {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 340px;
+}
+
+.form-section__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.form-section__text {
+  max-width: 44ch;
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.form-section__body {
+  flex: 3 1 480px;
+  min-width: 0;
+}
+
+.form-section__panel.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 0;
+  padding: 22px 24px;
+}
+
+/* ---- El editor de una búsqueda -------------------------------------------- */
+
+.search-form {
+  gap: 0;
+}
+
+.search-form .form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 18px 20px;
+  margin-top: 0;
+}
+
+/* Precios y programación: campos cortos, de a tres. */
+.search-form .form-grid--short,
+.search-form .form-grid--three {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 16px 18px;
+}
+
+.search-form .form-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Una plataforma: su interruptor en la cabecera y, encendida, sus campos. */
+.platform-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 0;
+}
+
+.platform-box.panel {
+  margin-top: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.platform-box__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 16px 20px;
+}
+
+.platform-box__switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.platform-box__name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.platform-box__fact {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.platform-box__body {
+  padding: 18px 20px 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.platform-box .platform-config {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* La nota mínima: el control segmentado no se estira al ancho de la columna. */
+.search-form .phase-select {
+  align-items: flex-start;
+}
+
+/* Apagada la programación propia: los campos se ven, atenuados, para que se
+   sepa qué se activa, pero no se pueden escribir. */
+.schedule-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.schedule-fields:disabled .form-field {
+  opacity: 0.45;
+}
+
+/* ---- Texto de un aviso -------------------------------------------------- */
+
+/* Las variables como chips en fila; con "Ver qué guarda cada una" vuelven a
+   ser la lista de dos columnas de siempre. */
+.variable-list:not(.is-open) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.variable-list__insert {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: #bdbdbd;
+  background: var(--surface-2);
+  border-radius: var(--radius-chip);
+}
+
+.variable-list__insert:hover {
+  color: var(--accent-text);
+  border-color: var(--accent-line);
+}
+
+.variable-list__toggle {
+  align-self: flex-start;
+  margin-top: 8px;
+  font-weight: 500;
+}
+
+.template-editor__preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.template-editor__preview-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.template-editor__preview pre {
+  margin: 0;
+  padding: 12px 14px;
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch,
+  .switch::after,
+  details.more > summary svg {
+    transition: none;
+  }
+}

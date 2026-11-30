@@ -39,6 +39,10 @@ export function TemplateEditor({ templates, onChange }: TemplateEditorProps) {
   // defecto: es el que casi todo el mundo va a escribir y el único que hace
   // falta para que el resto herede.
   const [focused, setFocused] = useState(TEMPLATE_KINDS[0].key)
+  // Los nombres van como chips y las descripciones solo al pedirlas: veinte
+  // renglones de "qué guarda cada una" sobre el primer campo empujaban lo que
+  // se viene a escribir fuera de la pantalla.
+  const [allVariables, setAllVariables] = useState(false)
 
   function set(key: string, value: string) {
     onChange({ ...templates, [key]: value })
@@ -48,37 +52,26 @@ export function TemplateEditor({ templates, onChange }: TemplateEditorProps) {
     set(focused, `${templates[focused] ?? ''}{${name}}`)
   }
 
-  const written = TEMPLATE_KINDS.filter((kind) => (templates[kind.key] ?? '').trim())
 
   return (
     <div className="template-editor">
       <p className="form-note">
-        Deja un campo en blanco y ese aviso sale con el mensaje de siempre: título, precio, cuánto
-        bajó, ubicación, plataforma y enlace. Lo que escribas acá vale para{' '}
-        <strong>todos los canales</strong> de este usuario — Telegram, correo, ntfy, Pushover y
-        Pushbullet leen la misma plantilla.
+        Texto plano: se escapa entero para que Telegram nunca lo rechace. Vacío usa el texto de
+        siempre.
       </p>
 
       <Field
-        label="Variables disponibles"
+        label="Insertar variable"
         wide
-        hint={
-          <>
-            Haz clic en una para agregarla al campo donde estés escribiendo. Todas son opcionales:{' '}
-            <strong>una línea cuyas variables queden todas vacías desaparece entera</strong>, así
-            que “Ubicación: {'{location}'}” no deja “Ubicación:” colgando en una publicación que no
-            trae ubicación.
-          </>
-        }
       >
-        <ul className="variable-list">
+        <ul className={`variable-list${allVariables ? ' is-open' : ''}`}>
           {TEMPLATE_VARIABLES.map((variable) => (
             <li key={variable.name}>
               <button
                 type="button"
                 className="variable-list__insert"
                 onClick={() => insert(variable.name)}
-                title={`Agregar a “${
+                title={`${variable.description} — agregar a “${
                   TEMPLATE_KINDS.find((kind) => kind.key === focused)?.label ?? ''
                 }”`}
               >
@@ -86,10 +79,17 @@ export function TemplateEditor({ templates, onChange }: TemplateEditorProps) {
                 {variable.name}
                 {'}'}
               </button>
-              <span className="variable-list__what">{variable.description}</span>
+              {allVariables && <span className="variable-list__what">{variable.description}</span>}
             </li>
           ))}
         </ul>
+        <button
+          type="button"
+          className="link-btn variable-list__toggle"
+          onClick={() => setAllVariables(!allVariables)}
+        >
+          {allVariables ? 'Ocultar' : `Ver las ${TEMPLATE_VARIABLES.length}`}
+        </button>
       </Field>
 
       {TEMPLATE_KINDS.map((kind) => {
@@ -119,22 +119,17 @@ export function TemplateEditor({ templates, onChange }: TemplateEditorProps) {
                 {problem}
               </p>
             )}
+            {/* A la vista y no plegada: la regla de la línea vacía solo se
+                entiende viéndola aplicada mientras se escribe. */}
             {value.trim() && !problem && (
-              <details className="template-editor__preview">
-                <summary>Vista previa</summary>
+              <div className="template-editor__preview">
+                <span className="template-editor__preview-label">Así se vería</span>
                 <pre>{renderTemplate(value)}</pre>
-              </details>
+              </div>
             )}
           </Field>
         )
       })}
-
-      {written.length > 0 && (
-        <p className="form-note">
-          Con texto propio: <strong>{written.map((kind) => kind.label).join(', ')}</strong>. El
-          resto sale con el mensaje de siempre.
-        </p>
-      )}
     </div>
   )
 }

@@ -22,7 +22,10 @@ import {
 import { PATTERN_EXAMPLES, compilePattern, describePattern } from '../lib/pricePatterns'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Modal } from './Modal'
-import { Field, TagInput, TextInput } from './form'
+import { Field, TextInput } from './form'
+import { Icon } from './icons'
+import { AddButton, EntityRow, ErrorAlert, SettingsSection } from './SettingsSection'
+import { usageLabel } from '../lib/settingsLabels'
 
 interface PricePatternsPanelProps {
   sets: PricePatternSetDraft[]
@@ -33,20 +36,72 @@ interface PricePatternsPanelProps {
   onDelete: (name: string) => Promise<string | null>
 }
 
-/** Qué excluye cada patrón, en palabras, bajo el campo. */
-function PatternReadback({ patterns }: { patterns: string[] }) {
-  if (!patterns.length) return null
+/**
+ * La lista, un patrón por fila con lo que excluye al lado.
+ *
+ * Filas y no etiquetas sueltas: lo que importa de un patrón no es cómo se
+ * escribe sino qué precios tira, y eso necesita su propia columna para leerse.
+ * Un patrón malo se queda en la lista marcado, con el motivo, en vez de
+ * rechazarse al teclearlo: borrar lo que alguien escribió no le enseña qué
+ * estaba mal.
+ */
+function PatternRows({
+  patterns,
+  onChange,
+}: {
+  patterns: string[]
+  onChange: (patterns: string[]) => void
+}) {
+  const [entry, setEntry] = useState('')
+
+  function add() {
+    const pattern = entry.trim()
+    setEntry('')
+    if (pattern && !patterns.includes(pattern)) onChange([...patterns, pattern])
+  }
+
   return (
-    <ul className="pattern-readback">
+    <div className="set-patterns">
       {patterns.map((pattern) => {
         const bad = typeof compilePattern(pattern) === 'string'
         return (
-          <li key={pattern} className={bad ? 'pattern-readback__bad' : undefined}>
-            <code>{pattern}</code> {bad ? '✗' : '→'} {describePattern(pattern)}
-          </li>
+          <div className={`set-patterns__row${bad ? ' is-bad' : ''}`} key={pattern}>
+            <code className="set-patterns__source">{pattern}</code>
+            <span className="set-patterns__meaning">
+              {bad ? describePattern(pattern) : `Excluye ${describePattern(pattern)}`}
+            </span>
+            <button
+              type="button"
+              className="icon-btn set-patterns__remove"
+              aria-label={`Quitar ${pattern}`}
+              title="Quitar"
+              onClick={() => onChange(patterns.filter((other) => other !== pattern))}
+            >
+              <Icon name="close" size={14} />
+            </button>
+          </div>
         )
       })}
-    </ul>
+      <div className="set-patterns__add">
+        <input
+          className="input input--block"
+          value={entry}
+          placeholder="Agregar patrón, por ejemplo 9* o gratis — Enter para sumarlo"
+          aria-label="Agregar patrón"
+          onChange={(event) => setEntry(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              // Enter suma el patrón; no envía el formulario a medio escribir.
+              event.preventDefault()
+              add()
+            }
+          }}
+          // Lo tecleado y no confirmado también cuenta: perderlo al hacer
+          // clic en Guardar sería guardar una lista distinta de la que se ve.
+          onBlur={add}
+        />
+      </div>
+    </div>
   )
 }
 
@@ -54,11 +109,14 @@ function PatternReadback({ patterns }: { patterns: string[] }) {
 function PricePatternSetForm({
   initial,
   saving,
+  failure = null,
   onSubmit,
   onCancel,
 }: {
   initial: PricePatternSetDraft
   saving: boolean
+  /** El rechazo del guardado, cuando el modal lo muestra él mismo. */
+  failure?: string | null
   onSubmit: (draft: PricePatternSetDraft) => void
   onCancel: () => void
 }) {
@@ -89,14 +147,14 @@ function PricePatternSetForm({
             className="btn btn--primary"
             disabled={saving}
           >
-            {saving ? 'Guardando…' : 'Guardar lista'}
+            {saving ? 'Guardando…' : isNew ? 'Crear lista' : 'Guardar lista'}
           </button>
         </>
       }
     >
-      {error && (
+      {(error ?? failure) && (
         <div className="form-error" role="alert">
-          {error}
+          {error ?? failure}
         </div>
       )}
       <form
@@ -110,7 +168,7 @@ function PricePatternSetForm({
         <div className="form-grid">
           <Field
             label="Nombre"
-            hint="Con esto la eliges al crear una búsqueda. Por ejemplo “basura” o “regalos”."
+            hint="Las búsquedas la eligen por nombre."
           >
             <TextInput
               value={draft.name}
@@ -118,7 +176,7 @@ function PricePatternSetForm({
               placeholder="basura"
             />
           </Field>
-          <Field label="Descripción" hint="Opcional, solo para que la reconozcas.">
+          <Field label="Descripción (opcional)" hint="Solo para que la reconozcas.">
             <TextInput
               value={draft.description}
               onChange={(value) => setDraft({ ...draft, description: value })}
@@ -126,33 +184,68 @@ function PricePatternSetForm({
             />
           </Field>
           <Field
-            label="Patrones"
+            label={`Patrones (${draft.patterns.length})`}
             wide
-            hint={
-              <>
-                Se aplican <em>antes</em> que el mínimo, el máximo y el objetivo: un precio basura
-                no es una publicación barata ni una cara, es una publicación cuyo precio no se sabe.
-                Las formas que se aceptan:{' '}
-                {PATTERN_EXAMPLES.map((example, index) => (
-                  <span key={example.pattern}>
-                    {index > 0 ? ', ' : ''}
-                    <code>{example.pattern}</code> ({example.meaning})
-                  </span>
-                ))}
-                .
-              </>
-            }
           >
-            <TagInput
-              values={draft.patterns}
+            <PatternRows
+              patterns={draft.patterns}
               onChange={(values) => setDraft({ ...draft, patterns: values })}
-              placeholder="9*"
             />
-            <PatternReadback patterns={draft.patterns} />
           </Field>
         </div>
+
+        <details className="form-advanced set-syntax">
+          <summary>Cómo se escribe un patrón</summary>
+          <dl className="set-syntax__grid">
+            {PATTERN_EXAMPLES.map((example) => (
+              <div className="set-syntax__row" key={example.pattern}>
+                <dt>
+                  <code>{example.pattern}</code>
+                </dt>
+                <dd>{example.meaning}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       </form>
     </Modal>
+  )
+}
+
+/**
+ * Crear una lista desde el formulario de una búsqueda, sin pasar por Ajustes.
+ * El rechazo se muestra dentro del modal: no hay panel detrás que lo diga.
+ */
+export function NewPricePatternSetModal({
+  onSave,
+  onCreated,
+  onClose,
+}: {
+  onSave: (draft: PricePatternSetDraft) => Promise<string | null>
+  onCreated: (name: string) => void
+  onClose: () => void
+}) {
+  const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const [initial] = useState(emptyPricePatternSet)
+  return (
+    <PricePatternSetForm
+      initial={initial}
+      saving={saving}
+      failure={failure}
+      onCancel={onClose}
+      onSubmit={(next) => {
+        setSaving(true)
+        void onSave(next).then((problem) => {
+          setSaving(false)
+          setFailure(problem)
+          if (!problem) {
+            onCreated(next.name.trim())
+            onClose()
+          }
+        })
+      }}
+    />
   )
 }
 
@@ -176,78 +269,50 @@ export function PricePatternsPanel({
         : (sets.find((set) => set.name === editing) ?? emptyPricePatternSet())
 
   return (
-    <>
-      {error && (
-        <div className="form-error" role="alert">
-          {error}
-        </div>
-      )}
-
-      {sets.length === 0 && (
-        <p className="panel__text panel__text--dim">
-          Todavía no guardaste ninguna lista. No es obligatorio: una búsqueda puede llevar sus
-          patrones escritos directamente. Guardar una lista sirve cuando vas a usar los mismos
-          patrones en varias búsquedas — que es casi siempre, porque los precios de relleno son
-          los mismos en todo el mercado.
-        </p>
-      )}
-
-      {sets.length > 0 && (
-        <ul className="entity-list">
-          {sets.map((set) => {
-            const used = usageOf(set.name)
-            return (
-              <li className="entity-row" key={set.name}>
-                <span className="entity-row__name">{set.name}</span>
-                <span className="entity-row__fact">
-                  {set.description ? `${set.description} · ` : ''}
-                  {pricePatternSetSummary(set)}
-                </span>
-                <span className="entity-row__fact">
-                  {used.length === 0
-                    ? 'sin usar'
-                    : `la usan ${used.length} ${used.length === 1 ? 'búsqueda' : 'búsquedas'}`}
-                </span>
-                <div className="entity-row__tools">
-                  <button
-                    type="button"
-                    className="btn btn--small"
-                    disabled={saving}
-                    onClick={() => {
-                      setError(null)
-                      setEditing(set.name)
-                    }}
-                  >
-                    Editar
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn--small btn--danger-ghost"
-                    disabled={saving}
-                    onClick={() => setPendingRemove(set.name)}
-                  >
-                    Eliminar
-                  </button>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-
-      <div className="form-actions form-actions--start">
-        <button
-          type="button"
-          className="btn"
+    <SettingsSection
+      title="Patrones de precios excluidos"
+      description="Precios que no son precios. Se aplican antes que el mínimo, el máximo y el objetivo; editar una lista cambia todas las búsquedas que la usan."
+      action={
+        <AddButton
+          label="Nueva lista"
           disabled={saving}
           onClick={() => {
             setError(null)
             setEditing('')
           }}
-        >
-          Nueva lista
-        </button>
-      </div>
+        />
+      }
+    >
+      <ErrorAlert error={error} />
+
+      {sets.length === 0 ? (
+        <div className="panel">
+          <p className="panel__text panel__text--dim set-empty">
+            Todavía no guardaste ninguna lista. No es obligatorio: una búsqueda puede llevar sus
+            patrones escritos directamente. Guardar una lista sirve cuando vas a usar los mismos
+            patrones en varias búsquedas — que es casi siempre, porque los precios de relleno son
+            los mismos en todo el mercado.
+          </p>
+        </div>
+      ) : (
+        <ul className="panel set-list">
+          {sets.map((set) => (
+            <EntityRow
+              key={set.name}
+              name={set.name}
+              summary={pricePatternSetSummary(set)}
+              usage={usageLabel(usageOf(set.name).length)}
+              usageMuted={usageOf(set.name).length === 0}
+              disabled={saving}
+              onOpen={() => {
+                setError(null)
+                setEditing(set.name)
+              }}
+              onDelete={() => setPendingRemove(set.name)}
+            />
+          ))}
+        </ul>
+      )}
 
       {draft && (
         <PricePatternSetForm
@@ -287,6 +352,6 @@ export function PricePatternsPanel({
           onCancel={() => !saving && setPendingRemove(null)}
         />
       )}
-    </>
+    </SettingsSection>
   )
 }

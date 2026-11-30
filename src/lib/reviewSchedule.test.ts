@@ -9,10 +9,8 @@ import { describe, expect, it } from 'vitest'
 import type { ConfigFile, ConfigSection } from '../api/config'
 import { readConfig, updatesContent } from './configModel'
 import {
-  DEFAULT_REVIEW_BATCH,
   defaultReview,
   reviewFromFields,
-  reviewSummary,
   reviewToFields,
   validateReview,
 } from './reviewSchedule'
@@ -196,28 +194,5 @@ describe('validación', () => {
     expect(validateReview({ ...defaultReview(), batch: '' })).toBeTruthy()
     expect(validateReview({ ...defaultReview(), batch: 'muchas' })).toBeTruthy()
     expect(validateReview({ ...defaultReview(), batch: '100' })).toBeNull()
-  })
-})
-
-describe('resumen', () => {
-  it('dice cuántas y cada cuánto', () => {
-    // "2h" se muestra tal como se escribió; solo los segundos se deletrean.
-    expect(
-      reviewSummary({ ...defaultReview(), mode: 'fixed', interval: '2h', batch: '50' }),
-    ).toBe('50 publicaciones por vez · cada 2h')
-    expect(
-      reviewSummary({ ...defaultReview(), mode: 'fixed', interval: '7200', batch: '50' }),
-    ).toBe('50 publicaciones por vez · cada 2 h')
-  })
-
-  it('marca cuando son los valores por defecto del monitor', () => {
-    expect(reviewSummary(null)).toContain('por defecto')
-    expect(reviewSummary(null)).toContain(String(DEFAULT_REVIEW_BATCH))
-  })
-
-  it('nombra los horarios fijos', () => {
-    expect(
-      reviewSummary({ ...defaultReview(), mode: 'off', start_at: ['09:00', '21:00'] }),
-    ).toContain('a las 09:00, 21:00')
   })
 })

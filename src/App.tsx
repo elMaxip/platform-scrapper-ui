@@ -5,6 +5,7 @@
 // directamente sobre el config.toml del monitor a través de su API.
 
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { useConfig } from './hooks/useConfig'
 import { useListings } from './hooks/useListings'
 import { useLogs } from './hooks/useLogs'
@@ -24,9 +25,12 @@ import { GroupsView } from './components/GroupsView'
 import { GroupView } from './components/GroupView'
 import { ListingDetail } from './components/ListingDetail'
 import { SearchesView } from './components/SearchesView'
+import { TrackersView } from './components/TrackersView'
 import { SettingsView } from './components/SettingsView'
 import { StatusView } from './components/StatusView'
 import { EmptyState, ErrorState, SkeletonGrid } from './components/ui'
+import { Icon } from './components/icons'
+import type { IconName } from './components/icons'
 
 /** The delete waiting for confirmation. */
 type Pending =
@@ -37,7 +41,7 @@ function App() {
   const config = useConfig()
   // El config primero: la agrupación de los seguimientos sale de él, y es lo
   // único de la agrupación que las publicaciones no contestan solas.
-  const { listings, groups, status, error, progress, lastSync, refresh, remove } = useListings(
+  const { groups, status, error, progress, lastSync, refresh, remove } = useListings(
     config.trackerGroups,
   )
   const monitor = useMonitor()
@@ -126,9 +130,10 @@ function App() {
   }
 
   const onSearches = route.view === 'searches'
+  const onTrackers = route.view === 'trackers'
   const onSettings = route.view === 'settings'
   const onStatus = route.view === 'status'
-  const onConfig = onSearches || onSettings || onStatus
+  const onConfig = onSearches || onTrackers || onSettings || onStatus
   const searchable = route.view === 'groups' || route.view === 'group'
   const busy = status === 'loading' || status === 'refreshing'
   // Lo que el monitor dice de sí mismo, en el riel: es la pregunta que se hace
@@ -138,14 +143,17 @@ function App() {
   const tools = (
     <div className="page-head__tools">
       {searchable && (
-        <input
-          type="search"
-          className="input"
-          placeholder={route.view === 'groups' ? 'Buscar producto…' : 'Buscar en el grupo…'}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          aria-label="Buscar"
-        />
+        <label className="search-field">
+          <Icon name="search" size={16} />
+          <input
+            type="search"
+            className="input"
+            placeholder={route.view === 'groups' ? 'Buscar producto…' : 'Buscar en el grupo…'}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label="Buscar"
+          />
+        </label>
       )}
       <button
         type="button"
@@ -154,39 +162,59 @@ function App() {
         disabled={busy}
         title={lastSync ? `Última sincronización ${formatRelative(lastSync)}` : undefined}
       >
+        <Icon name="refresh" size={16} />
         {status === 'refreshing' ? 'Actualizando…' : 'Actualizar'}
       </button>
     </div>
   )
 
+  /** One entry of the rail. */
+  const navItem = (href: string, icon: IconName, label: string, active: boolean, extra?: ReactNode) => (
+    <a
+      className={`nav__item${active ? ' is-active' : ''}`}
+      href={href}
+      aria-current={active ? 'page' : undefined}
+    >
+      <Icon name={icon} />
+      <span className="nav__label">{label}</span>
+      {extra}
+    </a>
+  )
+
+  // La miga de las pantallas que no son de resultados: la casita y el nombre.
+  // Las de resultados arman la suya abajo, porque llevan grupo y publicación.
+  const configTitle = onSearches
+    ? 'Búsquedas'
+    : onTrackers
+      ? 'Seguimientos'
+      : onSettings
+        ? 'Ajustes'
+        : onStatus
+          ? 'Estado'
+          : null
+
   return (
     <div className="app">
-      <aside className="rail">
-        <a className="brand" href="#/" onClick={() => setQuery('')}>
-          <span className="brand__mark" aria-hidden="true" />
-          <span className="brand__text">
-            <strong>Marketplace</strong>
-            <span>Vigilante de precios</span>
-          </span>
-        </a>
+      <aside className="rail shell">
         <nav className="nav" aria-label="Secciones">
-          <a className={`nav__item${onConfig ? '' : ' is-active'}`} href="#/">
-            <span className="nav__label">Resultados</span>
-          </a>
-          <a className={`nav__item${onSearches ? ' is-active' : ''}`} href="#/busquedas">
-            <span className="nav__label">Búsquedas</span>
-          </a>
-          <a className={`nav__item${onSettings ? ' is-active' : ''}`} href="#/ajustes">
-            <span className="nav__label">Ajustes</span>
-          </a>
-          <a className={`nav__item${onStatus ? ' is-active' : ''}`} href="#/estado">
-            <span className="nav__label">Estado</span>
-            {/* The one thing worth interrupting any screen for: a change the
-                user saved that the scraper has not taken up yet. */}
-            {monitor.configSync === 'stale' && (
+          <span className="nav__group">Explorar</span>
+          {navItem('#/', 'results', 'Resultados', !onConfig)}
+          <span className="nav__group">Configurar</span>
+          {navItem('#/busquedas', 'search', 'Búsquedas', onSearches)}
+          {navItem('#/seguimientos', 'tracker', 'Seguimientos', onTrackers)}
+          {navItem('#/ajustes', 'settings', 'Ajustes', onSettings)}
+          <span className="nav__group">Monitor</span>
+          {navItem(
+            '#/estado',
+            'status',
+            'Estado',
+            onStatus,
+            /* The one thing worth interrupting any screen for: a change the
+               user saved that the scraper has not taken up yet. */
+            monitor.configSync === 'stale' && (
               <span className="nav__dot" title="El scraper aún no cargó los últimos cambios" />
-            )}
-          </a>
+            ),
+          )}
         </nav>
         <div className="rail__spacer" />
         <a className={`live live--${live.tone}`} href="#/estado" title="Ver el estado del scraper">
@@ -196,36 +224,62 @@ function App() {
             <span className="live__detail">{monitorHint(monitor)}</span>
           </span>
         </a>
-        {lastSync && (
+        {lastSync > 0 && (
           <span className="rail__sync">{`Sincronizado ${formatRelative(lastSync)}`}</span>
         )}
       </aside>
 
       <div className="content">
+      {configTitle && (
+        <nav className="crumbs" aria-label="Ruta de navegación">
+          <a className="crumbs__link" href="#/" aria-label="Resultados">
+            <Icon name="home" size={16} />
+          </a>
+          <span className="crumbs__sep" aria-hidden="true">
+            <Icon name="chevron" size={14} />
+          </span>
+          <span className="crumbs__current">{configTitle}</span>
+        </nav>
+      )}
+
       {!onConfig && route.view === 'groups' && (
+        <>
+        <nav className="crumbs" aria-label="Ruta de navegación">
+          <a className="crumbs__link" href="#/" aria-label="Resultados" onClick={() => setQuery('')}>
+            <Icon name="home" size={16} />
+          </a>
+          <span className="crumbs__sep" aria-hidden="true">
+            <Icon name="chevron" size={14} />
+          </span>
+          <span className="crumbs__current">Resultados</span>
+        </nav>
         <header className="page-head">
           <div className="page-head__text">
             <h2 className="page-head__title">Resultados</h2>
-            <p className="page-head__sub">
-              {status === 'ready'
-                ? `${groups.length} ${groups.length === 1 ? 'grupo' : 'grupos'}, ${formatListingCount(listings.length)}. La foto y la etiqueta de cada tarjeta son de la más barata.`
-                : 'Lo que el scraper encontró, agrupado por búsqueda.'}
-            </p>
           </div>
           {tools}
         </header>
+        </>
       )}
 
       {!onConfig && route.view !== 'groups' && status === 'ready' && (
         <header className="page-head">
           <div className="page-head__text">
             <nav className="crumbs" aria-label="Ruta de navegación">
+              <a className="crumbs__link" href="#/" aria-label="Resultados" onClick={() => setQuery('')}>
+                <Icon name="home" size={16} />
+              </a>
+              <span className="crumbs__sep" aria-hidden="true">
+                <Icon name="chevron" size={14} />
+              </span>
               <a className="crumbs__link" href="#/" onClick={() => setQuery('')}>
-                Grupos
+                Resultados
               </a>
               {group && (
                 <>
-                  <span className="crumbs__sep" aria-hidden="true">/</span>
+                  <span className="crumbs__sep" aria-hidden="true">
+                    <Icon name="chevron" size={14} />
+                  </span>
                   {route.view === 'listing' ? (
                     <a className="crumbs__link" href={`#/grupo/${encodeURIComponent(group.id)}`}>
                       {group.name}
@@ -237,7 +291,9 @@ function App() {
               )}
               {listing && (
                 <>
-                  <span className="crumbs__sep" aria-hidden="true">/</span>
+                  <span className="crumbs__sep" aria-hidden="true">
+                    <Icon name="chevron" size={14} />
+                  </span>
                   <span className="crumbs__current">{listing.title}</span>
                 </>
               )}
@@ -245,11 +301,6 @@ function App() {
             {group && route.view === 'group' && (
               <>
                 <h2 className="page-head__title">{group.name}</h2>
-                <p className="page-head__sub">
-                  {group.rejectedCount > 0
-                    ? `${formatListingCount(group.count)} pasaron los filtros y ${group.rejectedCount} quedaron descartadas; los precios de abajo no las cuentan.`
-                    : `${formatListingCount(group.count)} que pasaron los filtros de la búsqueda.`}
-                </p>
               </>
             )}
           </div>
@@ -308,6 +359,19 @@ function App() {
             }}
             onOpenSettings={() => navigate({ view: 'settings' })}
           />
+        ) : onTrackers ? (
+          <TrackersView
+            config={config}
+            listings={groups.flatMap(allListings)}
+            resultsCountFor={(name) =>
+              groups.find((candidate) => candidate.id === foldText(name))?.count ?? 0
+            }
+            onOpenResults={(name) => {
+              const target = groups.find((candidate) => candidate.id === foldText(name))
+              if (target) openGroup(target)
+              else navigate({ view: 'group', groupId: foldText(name) })
+            }}
+          />
         ) : status === 'error' && error ? (
           <ErrorState error={error} onRetry={() => void refresh()} />
         ) : status === 'loading' ? (
@@ -357,7 +421,6 @@ function App() {
         ) : listing ? (
           <ListingDetail
             listing={listing}
-            groupName={group.name}
             onDelete={() => setPending({ kind: 'listing', listing })}
           />
         ) : (

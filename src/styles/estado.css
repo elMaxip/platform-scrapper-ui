@@ -1,0 +1,445 @@
+/* estado: estilos de la pantalla Estado (StatusView, LogConsole, MonitorBar),
+   sobre la base de index.css. Se importa después, así que un mismo selector
+   aquí gana. */
+
+/* ------------------------------------------------------------- pestañas */
+
+.status-tabs {
+  align-self: flex-start;
+  margin-bottom: 22px;
+}
+.status-tabs .segmented__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* Cuántos errores hay en el vivo, en la pestaña: es lo que hace que valga la
+   pena abrirla. Coral como cualquier error. */
+.status-tabs__count {
+  font-size: 12px;
+  color: var(--up);
+}
+.status-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.status-pane > .panel {
+  margin-top: 0;
+}
+
+/* -------------------------------------------- aviso de cambios sin cargar */
+
+/* La franja amarilla del diseño, para el aviso de Estado y para el que el
+   monitor da en Búsquedas: es el mismo hecho, y se lee igual en los dos. */
+.sync-banner,
+.monitor__hint--pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 0;
+  padding: 12px 18px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-md);
+  background: linear-gradient(90deg, rgba(227, 194, 92, 0.09), rgba(227, 194, 92, 0.02));
+  font-size: 14px;
+  color: var(--text);
+}
+.sync-banner__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+.sync-banner__text {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.sync-banner__text strong {
+  font-weight: 600;
+}
+.sync-banner__muted {
+  color: var(--text-muted);
+}
+.sync-banner__ids {
+  color: var(--text-dim);
+}
+.sync-banner__saved {
+  color: var(--warn);
+}
+.mono {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+/* --------------------------------------------------------------- cifras */
+
+/* Una fila de .stat (index.css) repartida a lo ancho, como en el diseño. */
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 16px;
+}
+.stat__value--next {
+  color: var(--next);
+}
+.stat__value--dim {
+  color: var(--text-dim);
+}
+
+/* --------------------------------------------------- lo que hace ahora */
+
+.now {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px;
+}
+.now__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+/* Deja sitio al recorte del botón de detener. */
+.now__head--notched {
+  padding-right: 60px;
+}
+.now__title {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.now__title > :first-child {
+  align-self: flex-start;
+}
+.now__name {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+/* El chip del estado no es un botón aquí: el de la fila sí lo es. */
+.chip--static,
+.chip--static:hover:not(:disabled) {
+  cursor: default;
+  background: var(--down-soft);
+}
+.now__since {
+  margin-top: -12px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+/* ------------------------------------------------- revisión: la barra */
+
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px;
+}
+.review .panel__title {
+  margin-bottom: 0;
+}
+.review__track {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* La pista rayada del diseño: se ve también vacía, para que "sin revisión"
+   sea una barra en cero y no un panel que cambia de alto. */
+.hatch {
+  background: repeating-linear-gradient(-45deg, #262626 0 3px, #171717 3px 7px);
+}
+.progress {
+  position: relative;
+  height: 14px;
+  border-radius: var(--radius-chip);
+  overflow: hidden;
+}
+.progress__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: var(--radius-chip);
+  background: linear-gradient(90deg, #c9773f, var(--accent), var(--accent-text));
+  box-shadow: 0 0 14px rgba(232, 149, 90, 0.35);
+  transition: width 0.4s ease;
+}
+.review__line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.review__line b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* ----------------------------------------- panel sin relleno (con filas) */
+
+/* Un panel cuyas filas llegan al borde: la cabecera lleva el relleno, las
+   filas su propia línea de arriba. */
+.panel--flush {
+  padding: 0;
+  overflow: hidden;
+}
+.flush-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 18px 22px;
+}
+.flush-head .panel__title {
+  margin-bottom: 0;
+}
+.flush-head__hint {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.flush-body {
+  padding: 0 22px 20px;
+}
+.flush-body--tight {
+  padding-bottom: 12px;
+}
+.flush-body .notice {
+  margin-top: 0;
+}
+
+/* ------------------------------------------------- filas de búsquedas */
+
+.panel--flush .runline {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.4fr) 160px;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 14px 22px;
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 0;
+}
+.panel--flush .runline--runnable:hover {
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: none;
+}
+.panel--flush .runline:focus-visible {
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.panel--flush .runline--next {
+  padding-left: 22px;
+  box-shadow: inset 3px 0 0 var(--next);
+}
+.runline__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.panel--flush .runline__name {
+  flex: none;
+}
+.runline__sub {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.runline__when {
+  justify-self: end;
+  text-align: right;
+}
+.runline__time {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+@media (max-width: 760px) {
+  .panel--flush .runline {
+    grid-template-columns: 1fr;
+  }
+  .runline__when {
+    justify-self: start;
+    text-align: left;
+  }
+}
+
+/* ------------------------------------------------------------ equipo */
+
+.machine {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 24px;
+}
+.machine__head {
+  padding-right: 60px;
+}
+.machine__head .panel__title {
+  margin-bottom: 0;
+}
+.rings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 22px 28px;
+}
+.ring-metric {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+.ring {
+  flex: none;
+}
+.ring__track {
+  stroke: var(--track);
+}
+.ring__fill {
+  stroke: var(--accent);
+  transition: stroke-dasharray 0.4s ease;
+}
+.ring--warn .ring__fill {
+  stroke: var(--warn);
+}
+.ring--alert .ring__fill {
+  stroke: var(--danger);
+}
+.ring__text {
+  fill: var(--text);
+  font-family: var(--sans);
+  font-size: 16px;
+  font-weight: 600;
+}
+.ring-metric--off .ring__text {
+  fill: var(--text-dim);
+}
+.ring-metric__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ring-metric__label {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.ring-metric__value {
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ring-metric__value--dim {
+  color: var(--text-dim);
+}
+.ring-metric__hint {
+  font-size: 13px;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.machine__cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 12px 40px;
+}
+.machine__col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.machine__col-title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.kv {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+.kv__label {
+  color: var(--text-muted);
+}
+.kv__value {
+  min-width: 0;
+  text-align: end;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.kv__value--dim {
+  color: var(--text-dim);
+}
+/* Una sesión vigente: verde como "en vivo", sin el punto. */
+.chip--ok {
+  color: #9edcb6;
+  background: var(--down-soft);
+  border-color: var(--down-line);
+}
+
+/* ---------------------------------------------------------- registro */
+
+.console-panel__head {
+  border-bottom: 1px solid var(--border);
+}
+.console-panel__source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.console-panel__meta {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.console-panel__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.console-panel__file .select {
+  height: 34px;
+  width: auto;
+  max-width: 260px;
+  border-radius: var(--radius-chip);
+  font-size: 13px;
+}
+.console-panel .btn--small.is-on {
+  background: var(--surface-3);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+.console-panel .console {
+  min-height: 360px;
+  max-height: 560px;
+  padding: 14px 22px 18px;
+  border: 0;
+  border-radius: 0;
+  background: #0c0c0c;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.console-panel .console__line {
+  grid-template-columns: 72px 52px minmax(0, 1fr);
+  gap: 12px;
+}
+.console-panel .console__line--info .console__message {
+  color: #c9c9c9;
+}
+.console-panel .console__line--warn .console__message {
+  color: var(--warn);
+}
+.console-panel .console__line--raw {
+  grid-template-columns: minmax(0, 1fr);
+}

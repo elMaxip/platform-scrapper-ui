@@ -3,6 +3,7 @@
 
 import type { ReactNode } from 'react'
 import type { ApiError } from '../api/client'
+import { Icon } from './icons'
 
 interface DeleteButtonProps {
   label: string
@@ -15,7 +16,7 @@ export function DeleteButton({ label, onClick, className = '' }: DeleteButtonPro
   return (
     <button
       type="button"
-      className={`icon-btn ${className}`.trim()}
+      className={`icon-btn icon-btn--danger ${className}`.trim()}
       title={label}
       aria-label={label}
       onClick={(event) => {
@@ -24,15 +25,7 @@ export function DeleteButton({ label, onClick, className = '' }: DeleteButtonPro
         onClick()
       }}
     >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path
-          d="M4 7h16M9.5 7V5.4A1.4 1.4 0 0 1 10.9 4h2.2a1.4 1.4 0 0 1 1.4 1.4V7m3 0-.7 11.6a1.8 1.8 0 0 1-1.8 1.7H8.9a1.8 1.8 0 0 1-1.8-1.7L6.4 7"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-      </svg>
+      <Icon name="trash" size={17} />
     </button>
   )
 }

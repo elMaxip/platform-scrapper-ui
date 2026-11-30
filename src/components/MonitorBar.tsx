@@ -57,6 +57,7 @@ import { specOf } from '../lib/platforms'
 import type { MarketplaceInfo, PlatformKind } from '../lib/platforms'
 import { platformsWithoutSession, sessionWarning } from '../lib/sessions'
 import { ConfirmDialog } from './ConfirmDialog'
+import { Icon } from './icons'
 
 /** "3 minutos" — a cooldown is always in the future, so no sign is needed. */
 function remaining(seconds: number): string {
@@ -156,8 +157,9 @@ export function MonitorActions({ monitor, config }: MonitorActionsProps) {
       {/* One state, one set of moves. Nothing here asks whether a search is
           running: that is a different question, and answering this one with it
           is what put "Iniciar" next to "Reanudar". El primario es el movimiento
-          principal del estado en que se está (Iniciar, Reanudar, Pausar);
-          Detener es el fantasma, como en el diseño. */}
+          principal del estado en que se está (Iniciar, Reanudar, o Buscar todo
+          ahora mientras corre); Pausar es el secundario y Detener va en coral,
+          como en el diseño, porque es el único que cierra los navegadores. */}
       {runState === 'stopped' && (
         <button
           type="button"
@@ -166,6 +168,7 @@ export function MonitorActions({ monitor, config }: MonitorActionsProps) {
           onClick={() => void start()}
           title="Activa el scraper: ejecuta las búsquedas que ya estén listas y respeta el intervalo de las demás"
         >
+          <Icon name="play" size={16} />
           {checking ? 'Comprobando…' : 'Iniciar'}
         </button>
       )}
@@ -173,16 +176,20 @@ export function MonitorActions({ monitor, config }: MonitorActionsProps) {
       {/* Kept apart from "Iniciar" on purpose. Starting the scraper and
           overriding every interval the user configured are two different
           requests, and one button that did both meant there was no way to
-          ask for the first. Refused, not queued, while a pass is running. */}
-      {runState !== 'stopped' && !scraping.running && (
+          ask for the first. Refused, not queued, while a pass is running.
+          Solo con el scraper activo: en pausa el monitor lo rechaza, y un
+          botón deshabilitado al lado de "Reanudar" eran dos naranjas para una
+          sola acción posible. */}
+      {runState === 'running' && !scraping.running && (
         <button
           type="button"
-          className="btn"
-          disabled={busy || offline || runState === 'paused'}
+          className="btn btn--primary"
+          disabled={busy || offline}
           onClick={() => void monitor.searchNow()}
           title="Busca todos los productos ahora mismo, sin esperar a sus intervalos"
         >
-          Buscar ahora
+          <Icon name="play" size={16} />
+          Buscar todo ahora
         </button>
       )}
 
@@ -194,6 +201,7 @@ export function MonitorActions({ monitor, config }: MonitorActionsProps) {
           onClick={() => void monitor.resume()}
           title="Sigue donde estaba: vuelve a la programación normal"
         >
+          <Icon name="play" size={16} />
           Reanudar
         </button>
       )}
@@ -202,20 +210,22 @@ export function MonitorActions({ monitor, config }: MonitorActionsProps) {
         <>
           <button
             type="button"
-            className="btn btn--primary"
+            className="btn"
             disabled={busy || offline}
             onClick={() => void monitor.pause()}
             title="Corta la búsqueda en curso ahora mismo, sin cerrar los navegadores"
           >
+            <Icon name="pause" size={16} />
             Pausar
           </button>
           <button
             type="button"
-            className="btn btn--ghost"
+            className="btn btn--danger"
             disabled={busy || offline}
             onClick={() => void monitor.pauseNow()}
             title="Corta la búsqueda en curso y cierra todos los navegadores"
           >
+            <Icon name="stop" size={16} />
             Detener
           </button>
         </>
@@ -246,10 +256,20 @@ export function MonitorActions({ monitor, config }: MonitorActionsProps) {
  * que todavía no usa, una plataforma que lo rechazó, un corte en camino.
  * Renderiza nada cuando no hay nada, que es lo normal.
  */
-export function MonitorNotices({ monitor }: { monitor: Monitor }) {
+export function MonitorNotices({
+  monitor,
+  showPending = true,
+}: {
+  monitor: Monitor
+  /**
+   * Estado pasa `false`: allí el mismo aviso lo da su propia franja, con los
+   * dos IDs al lado, y este enlazaría a la pantalla en la que ya se está.
+   */
+  showPending?: boolean
+}) {
   const { forcePaused, scraping } = monitor
   const blocked = Object.entries(scraping.blocked ?? {})
-  const pending = monitor.configSync === 'stale'
+  const pending = showPending && monitor.configSync === 'stale'
   const cancelling = scraping.cancelling && !forcePaused
   if (!pending && blocked.length === 0 && !cancelling && !monitor.message) return null
 

@@ -16,8 +16,8 @@
 
 import { useState } from 'react'
 import type { IntervalMode, ScheduleDraft } from '../lib/schedule'
-import { defaultSchedule, scheduleSummary, validateSchedule } from '../lib/schedule'
-import { Field, TextInput } from './form'
+import { scheduleSummary } from '../lib/schedule'
+import { DurationInput, Field, TextInput } from './form'
 
 /** The three ways of saying when something repeats. Owned by neither schedule. */
 export interface IntervalDraft {
@@ -51,12 +51,19 @@ function parseTimes(text: string): string[] {
 interface SchedulePickerProps<T extends IntervalDraft> {
   draft: T
   onChange: (draft: T) => void
-  /** The hints differ between searching and reviewing. */
-  intervalHint: string
-  maxIntervalHint: string
-  timesHint: string
+  /** The hints differ between searching and reviewing; a field may have none. */
+  intervalHint?: string
+  maxIntervalHint?: string
+  timesHint?: string
   intervalLabel?: string
+  maxIntervalLabel?: string
   placeholders?: [string, string, string]
+  /**
+   * What each field said before, for the ones that changed: the dot, the
+   * orange border and the "Antes: …" under it. Absent where nothing is
+   * compared — a new search has no "before".
+   */
+  notes?: Partial<Record<'interval' | 'maxInterval' | 'start_at', string>>
 }
 
 export function SchedulePicker<T extends IntervalDraft>({
@@ -66,7 +73,9 @@ export function SchedulePicker<T extends IntervalDraft>({
   maxIntervalHint,
   timesHint,
   intervalLabel = 'Intervalo',
+  maxIntervalLabel = 'Intervalo máximo',
   placeholders = ['30m', '45m', '08:00'],
+  notes = {},
 }: SchedulePickerProps<T>) {
   // The times are edited as one text so a half-typed "18:0" is not a value
   // yet; the list is derived from it on every change.
@@ -88,18 +97,40 @@ export function SchedulePicker<T extends IntervalDraft>({
 
   return (
     <div className="form-grid form-grid--three">
-      <Field label={intervalLabel} hint={intervalHint}>
-        <TextInput
+      <Field
+        label={intervalLabel}
+        hint={intervalHint}
+        changed={notes.interval !== undefined}
+        changeNote={notes.interval}
+      >
+        <DurationInput
           value={draft.mode === 'off' ? '' : draft.interval}
           onChange={setInterval}
           placeholder={placeholders[0]}
+          changed={notes.interval !== undefined}
         />
       </Field>
-      <Field label="Intervalo máximo" hint={maxIntervalHint}>
-        <TextInput value={maxShown} onChange={setMaxInterval} placeholder={placeholders[1]} />
+      <Field
+        label={maxIntervalLabel}
+        hint={maxIntervalHint}
+        changed={notes.maxInterval !== undefined}
+        changeNote={notes.maxInterval}
+      >
+        <DurationInput
+          value={maxShown}
+          onChange={setMaxInterval}
+          placeholder={placeholders[1]}
+          changed={notes.maxInterval !== undefined}
+        />
       </Field>
-      <Field label="Empezar a las" hint={timesHint}>
+      <Field
+        label="Empezar a las"
+        hint={timesHint}
+        changed={notes.start_at !== undefined}
+        changeNote={notes.start_at}
+      >
         <TextInput
+          changed={notes.start_at !== undefined}
           value={times}
           onChange={(value) => {
             setTimes(value)
@@ -113,61 +144,35 @@ export function SchedulePicker<T extends IntervalDraft>({
 }
 
 interface ScheduleFormProps {
-  /** What the config says, or null when the monitor is on its defaults. */
-  initial: ScheduleDraft | null
-  saving: boolean
-  error: string | null
-  onSubmit: (draft: ScheduleDraft) => void
+  draft: ScheduleDraft
+  onChange: (draft: ScheduleDraft) => void
+  notes?: SchedulePickerProps<ScheduleDraft>['notes']
 }
 
-export function ScheduleForm({ initial, saving, error, onSubmit }: ScheduleFormProps) {
-  const [draft, setDraft] = useState<ScheduleDraft>(initial ?? defaultSchedule())
-  const [localError, setLocalError] = useState<string | null>(null)
-
-  function submit() {
-    const problem = validateSchedule(draft)
-    setLocalError(problem)
-    if (!problem) onSubmit(draft)
-  }
-
+/**
+ * The global schedule, as a draft the screen holds.
+ *
+ * No submit of its own: Ajustes saves everything changed on the page with one
+ * "Guardar cambios", and a second button here would save half of it.
+ */
+export function ScheduleForm({ draft, onChange, notes }: ScheduleFormProps) {
+  // What the three fields add up to, read from the draft and not from the
+  // file: it answers "what will this do" while typing, which the "Antes: …"
+  // under a changed field already covers for the other direction.
+  const result = scheduleSummary(draft)
   return (
-    <form
-      className="form form--flush"
-      onSubmit={(event) => {
-        event.preventDefault()
-        submit()
-      }}
-    >
-      {(localError || error) && (
-        <div className="form-error" role="alert">
-          {localError ?? error}
-        </div>
-      )}
-
-      {/* Lo que rige ahora, antes de los campos: es contra lo que se compara
-          lo que se va a escribir. Sin nada en el archivo son los valores por
-          defecto del monitor, y se dice. */}
-      <div className="panel__row">
-        <span className="badge badge--accent">
-          {initial
-            ? `En marcha ahora: ${scheduleSummary(initial)}`
-            : `Por defecto: ${scheduleSummary(defaultSchedule())} — guarda para fijarla tú`}
-        </span>
-      </div>
-
+    <div className="form form--flush">
       <SchedulePicker
         draft={draft}
-        onChange={setDraft}
-        intervalHint="Cada cuánto vuelve a buscar. Minutos (m), horas (h) o días (d)."
-        maxIntervalHint="Si lo pones, el monitor espera un tiempo al azar entre los dos, para no parecer un robot."
-        timesHint="Hora del primer ciclo del día; varias, separadas por coma. Vacío es apenas arranca."
+        onChange={onChange}
+        notes={notes}
+        intervalLabel="Cada"
+        maxIntervalLabel="Como máximo cada"
+        maxIntervalHint="Entre los dos, al azar."
+        timesHint="Horas fijas, separadas por coma."
+        placeholders={['30m', '45m', '08:00, 20:00']}
       />
-
-      <div className="form-actions form-actions--start">
-        <button type="submit" className="btn btn--primary" disabled={saving}>
-          {saving ? 'Guardando…' : 'Guardar programación'}
-        </button>
-      </div>
-    </form>
+      {result && <p className="form-field__hint set-result">Resultado: {result}.</p>}
+    </div>
   )
 }

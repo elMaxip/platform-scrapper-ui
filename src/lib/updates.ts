@@ -14,7 +14,7 @@
 //                              worth opening its page again
 
 import type { TomlValue } from './toml'
-import { intervalProblem, intervalText, intervalValue } from './schedule'
+import { intervalProblem, intervalValue } from './schedule'
 
 /** The keys this module owns inside `[monitor]`. */
 export const UPDATE_KEYS = ['parallel_listing_updates', 'listing_recheck_interval'] as const
@@ -77,12 +77,4 @@ export function updatesToFields(draft: UpdatesDraft): Record<string, TomlValue |
 
 export function validateUpdates(draft: UpdatesDraft): string | null {
   return intervalProblem(draft.recheckInterval, 'el tiempo entre revisiones')
-}
-
-/** The settings in one line, for the summary row. */
-export function updatesSummary(draft: UpdatesDraft): string {
-  return (
-    `no repite una publicación antes de ${intervalText(draft.recheckInterval)} · ` +
-    (draft.parallel ? 'en paralelo con la búsqueda' : 'por turnos con la búsqueda')
-  )
 }

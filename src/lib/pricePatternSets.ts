@@ -96,8 +96,8 @@ export function validatePricePatternSet(draft: PricePatternSetDraft): string | n
 /** Lo que guarda una lista, en una línea, para su fila. */
 export function pricePatternSetSummary(draft: PricePatternSetDraft): string {
   if (!draft.patterns.length) return 'sin patrones'
-  const shown = draft.patterns.slice(0, 4).join(' · ')
-  return draft.patterns.length > 4 ? `${shown} +${draft.patterns.length - 4}` : shown
+  const shown = draft.patterns.slice(0, 4).join(', ')
+  return draft.patterns.length > 4 ? `${shown} y ${draft.patterns.length - 4} más` : shown
 }
 
 /**

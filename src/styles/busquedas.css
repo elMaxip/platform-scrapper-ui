@@ -1,0 +1,459 @@
+/* busquedas: Búsquedas, Seguimientos y Nuevo seguimiento, sobre la base de
+   index.css. Los colores salen de los tokens de :root. */
+
+/* ------------------------------------------------------------- Búsquedas */
+
+/* Tarjetas de 460 px como mínimo: la tabla de plataformas tiene cuatro
+   columnas y en las 270 de la grilla de resultados se partía en dos líneas. */
+.search-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.search-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 0;
+  padding: 20px 22px;
+  min-width: 0;
+}
+
+.search-card__head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* Lo que ocupa el recorte con el botón de eliminar. */
+  padding-right: 56px;
+}
+.search-card__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.search-card__warn {
+  font-size: 14px;
+  color: var(--warn);
+}
+
+.search-card__table-wrap {
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  background: var(--frame);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.search-card__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.search-card__table th {
+  padding: 10px 12px 6px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: start;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+.search-card__table td {
+  padding: 9px 12px;
+  vertical-align: top;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+.search-card__platform,
+.search-card__nowrap {
+  white-space: nowrap;
+}
+.search-card__platform {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.search-card__dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.search-card__where {
+  color: var(--text-muted);
+}
+.search-card__note {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.search-card__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  gap: 14px 20px;
+}
+.search-card__facts--wide {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
+.search-card__fact {
+  min-width: 0;
+}
+.search-card__label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.search-card__value {
+  font-size: 14px;
+}
+.search-card__value--dim {
+  color: var(--text-dim);
+}
+.search-card__value--next {
+  color: var(--next);
+}
+
+.search-card .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.search-card__chip {
+  max-width: 100%;
+}
+.search-card__chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.search-card__chip--no {
+  color: #d39aa0;
+  background: transparent;
+  border-color: rgba(239, 122, 133, 0.25);
+}
+.search-card__more {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  border-style: dashed;
+  cursor: pointer;
+}
+.search-card__more:hover {
+  border-color: var(--border-strong);
+}
+
+.search-card__sep {
+  height: 1px;
+  margin-top: auto;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.03) 70%, transparent);
+}
+.search-card__footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.search-card__results {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------- Seguimientos */
+
+.tracker-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.tracker-panel {
+  margin-top: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.tracker-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 18px 22px;
+}
+.tracker-panel__title {
+  margin: 0;
+}
+.tracker-panel__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Foto, qué es, el aviso de stock, el precio y sus botones. */
+.tracker-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) auto auto;
+  gap: 14px 18px;
+  align-items: center;
+  padding: 14px 22px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.tracker-row__main {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  min-width: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+a.tracker-row__main:hover .tracker-row__title-text {
+  color: var(--accent-text);
+}
+.tracker-row__photo .frame {
+  width: 56px;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-sm);
+}
+.tracker-row__photo .frame__label {
+  display: none;
+}
+.tracker-row__photo .frame__icon {
+  width: 22px;
+  height: 22px;
+}
+.tracker-row__what,
+.tracker-row__stock {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tracker-row__title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  font-weight: 500;
+}
+.tracker-row__title-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  transition: color 0.15s ease;
+}
+.tracker-row__sub {
+  font-size: 13px;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.tracker-row__stock-alert {
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.tracker-row__price {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.tracker-row__amount {
+  font-size: 17px;
+  font-weight: 600;
+}
+.tracker-row__change {
+  font-size: 13px;
+}
+.tracker-row__change--down {
+  color: var(--down);
+}
+.tracker-row__change--up {
+  color: var(--up);
+}
+.tracker-row__change--flat {
+  color: var(--text-dim);
+}
+.tracker-row__tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 860px) {
+  .tracker-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .tracker-row__stock {
+    grid-column: 1;
+    padding-left: 70px;
+  }
+  .tracker-row__tools {
+    grid-column: 2;
+    justify-content: flex-end;
+  }
+}
+
+/* ----------------------------------------------------- Nuevo seguimiento */
+
+.tracker-form {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Una sección: a la izquierda qué es y por qué, a la derecha el panel. */
+.tracker-sec {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 40px;
+  padding: 28px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.tracker-sec:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+.tracker-sec__l {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 340px;
+}
+.tracker-sec__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.tracker-sec__text {
+  max-width: 44ch;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.tracker-sec__r {
+  display: flex;
+  flex: 3 1 480px;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.tracker-sec__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 0;
+}
+
+.tracker-url {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+.tracker-url > .form-field {
+  flex: 1 1 420px;
+}
+.tracker-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.tracker-detected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: center;
+  margin-top: 0;
+  padding: 18px;
+}
+.tracker-detected__photo {
+  flex: none;
+  width: 150px;
+}
+.tracker-detected__photo .frame {
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-md);
+}
+.tracker-detected__text {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.tracker-detected__title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.tracker-detected__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px;
+}
+.tracker-detected__stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tracker-detected__stat b {
+  font-size: 16px;
+  font-weight: 500;
+}
+.tracker-detected__label {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.tracker-detected__stat .tracker-detected__price {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.tracker-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 16px 18px;
+}
+.tracker-fields .input:disabled {
+  opacity: 0.45;
+}
+
+/* La barra de guardar: pegada abajo mientras se baja por el formulario, para
+   que "Crear" esté siempre a mano. */
+.tracker-savebar {
+  position: sticky;
+  bottom: 10px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  align-items: center;
+  margin-top: 8px;
+  padding: 12px 14px 12px 20px;
+  border: 1px solid transparent;
+  border-radius: 18px;
+  background:
+    linear-gradient(180deg, #1a1715, #141210) padding-box,
+    linear-gradient(160deg, rgba(232, 149, 90, 0.55), rgba(255, 255, 255, 0.06) 45%, rgba(232, 149, 90, 0.25)) border-box;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+.tracker-savebar__text {
+  flex: 1;
+  min-width: 240px;
+  color: var(--text-muted);
+}
+.tracker-savebar__mono {
+  font-family: 'Geist Mono', ui-monospace, Consolas, monospace;
+  font-size: 13px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.tracker-savebar__actions {
+  display: flex;
+  gap: 8px;
+}

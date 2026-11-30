@@ -24,7 +24,7 @@
 
 import type { TomlValue } from './toml'
 import type { IntervalMode } from './schedule'
-import { intervalProblem, intervalText, intervalValue } from './schedule'
+import { intervalProblem, intervalValue } from './schedule'
 
 /** The keys this module owns inside `[monitor]`. */
 export const REVIEW_KEYS = [
@@ -183,16 +183,4 @@ function seconds(raw: string): number | null {
   const unit = match[2].toLowerCase()[0]
   const factor = unit === 's' ? 1 : unit === 'm' ? 60 : unit === 'h' ? 3600 : unit === 'd' ? 86400 : null
   return factor === null ? null : Number(match[1]) * factor
-}
-
-/** The review schedule in one line, for the summary row. */
-export function reviewSummary(draft: ReviewDraft | null): string {
-  const value = draft ?? defaultReview()
-  const parts: string[] = [`${value.batch} publicaciones por vez`]
-  if (value.mode === 'fixed') parts.push(`cada ${intervalText(value.interval)}`)
-  if (value.mode === 'random') {
-    parts.push(`cada ${intervalText(value.interval)} – ${intervalText(value.maxInterval)} (al azar)`)
-  }
-  if (value.start_at.length) parts.push(`a las ${value.start_at.join(', ')}`)
-  return parts.join(' · ') + (draft ? '' : ' (por defecto)')
 }

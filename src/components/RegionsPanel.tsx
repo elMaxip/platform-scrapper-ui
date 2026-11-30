@@ -22,6 +22,8 @@ import { CURRENCIES } from '../lib/searchConfig'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Modal } from './Modal'
 import { CityRowsEditor, Field, TextInput } from './form'
+import { AddButton, EntityRow, ErrorAlert, SettingsSection } from './SettingsSection'
+import { usageLabel } from '../lib/settingsLabels'
 
 interface RegionsPanelProps {
   regions: RegionDraft[]
@@ -70,7 +72,7 @@ function RegionForm({
             Cancelar
           </button>
           <button type="submit" form="region-form" className="btn btn--primary" disabled={saving}>
-            {saving ? 'Guardando…' : 'Guardar región'}
+            {saving ? 'Guardando…' : isNew ? 'Crear región' : 'Guardar región'}
           </button>
         </>
       }
@@ -91,7 +93,7 @@ function RegionForm({
         <div className="form-grid">
           <Field
             label="Nombre"
-            hint="Con esto la eliges al crear una búsqueda. Por ejemplo “valparaiso” o “zona centro”."
+            hint="Con esto la eliges al crear una búsqueda."
           >
             <TextInput
               value={draft.name}
@@ -99,7 +101,7 @@ function RegionForm({
               placeholder="zona centro"
             />
           </Field>
-          <Field label="Descripción" hint="Opcional, solo para que la reconozcas.">
+          <Field label="Descripción (opcional)" hint="Solo para que la reconozcas.">
             <TextInput
               value={draft.full_name}
               onChange={(value) => setDraft({ ...draft, full_name: value })}
@@ -111,11 +113,8 @@ function RegionForm({
             wide
             hint={
               <>
-                El id sale de la URL de Marketplace:{' '}
-                <code>facebook.com/marketplace/<b>106647439372422</b>/search?…</code>. El radio se
-                envía tal cual y Facebook lo interpreta en km o millas según el país de la cuenta. Si
-                pones radio, etiqueta o moneda en una ciudad, tiene que estar en todas: el monitor
-                exige listas del mismo largo.
+                Como aparecen en la dirección de Facebook:{' '}
+                <code>facebook.com/marketplace/valparaiso</code>.
               </>
             }
           >
@@ -145,77 +144,49 @@ export function RegionsPanel({ regions, saving, usageOf, onSave, onDelete }: Reg
         : (regions.find((region) => region.name === editing) ?? emptyRegion())
 
   return (
-    <>
-      {error && (
-        <div className="form-error" role="alert">
-          {error}
-        </div>
-      )}
-
-      {regions.length === 0 && (
-        <p className="panel__text panel__text--dim">
-          Todavía no guardaste ninguna región. No es obligatorio: una búsqueda puede llevar sus
-          ciudades escritas directamente. Guardar una región sirve cuando vas a usar las mismas
-          ciudades en varias búsquedas.
-        </p>
-      )}
-
-      {regions.length > 0 && (
-        <ul className="entity-list">
-          {regions.map((region) => {
-            const used = usageOf(region.name)
-            return (
-              <li className="entity-row" key={region.name}>
-                <span className="entity-row__name">{region.name}</span>
-                <span className="entity-row__fact">
-                  {region.full_name ? `${region.full_name} · ` : ''}
-                  {regionSummary(region)}
-                </span>
-                <span className="entity-row__fact">
-                  {used.length === 0
-                    ? 'sin usar'
-                    : `la usan ${used.length} ${used.length === 1 ? 'búsqueda' : 'búsquedas'}`}
-                </span>
-                <div className="entity-row__tools">
-                  <button
-                    type="button"
-                    className="btn btn--small"
-                    disabled={saving}
-                    onClick={() => {
-                      setError(null)
-                      setEditing(region.name)
-                    }}
-                  >
-                    Editar
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn--small btn--danger-ghost"
-                    disabled={saving}
-                    onClick={() => setPendingRemove(region.name)}
-                  >
-                    Eliminar
-                  </button>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-
-      <div className="form-actions form-actions--start">
-        <button
-          type="button"
-          className="btn"
+    <SettingsSection
+      title="Regiones"
+      description="Ciudades de Facebook con un nombre tuyo. Una región en uso no se puede eliminar; renombrarla actualiza las búsquedas."
+      action={
+        <AddButton
+          label="Nueva región"
           disabled={saving}
           onClick={() => {
             setError(null)
             setEditing('')
           }}
-        >
-          Nueva región
-        </button>
-      </div>
+        />
+      }
+    >
+      <ErrorAlert error={error} />
+
+      {regions.length === 0 ? (
+        <div className="panel">
+          <p className="panel__text panel__text--dim set-empty">
+            Todavía no guardaste ninguna región. No es obligatorio: una búsqueda puede llevar sus
+            ciudades escritas directamente. Guardar una región sirve cuando vas a usar las mismas
+            ciudades en varias búsquedas.
+          </p>
+        </div>
+      ) : (
+        <ul className="panel set-list">
+          {regions.map((region) => (
+            <EntityRow
+              key={region.name}
+              name={region.name}
+              summary={regionSummary(region)}
+              usage={usageLabel(usageOf(region.name).length)}
+              usageMuted={usageOf(region.name).length === 0}
+              disabled={saving}
+              onOpen={() => {
+                setError(null)
+                setEditing(region.name)
+              }}
+              onDelete={() => setPendingRemove(region.name)}
+            />
+          ))}
+        </ul>
+      )}
 
       {draft && (
         <RegionForm
@@ -253,6 +224,6 @@ export function RegionsPanel({ regions, saving, usageOf, onSave, onDelete }: Reg
           onCancel={() => !saving && setPendingRemove(null)}
         />
       )}
-    </>
+    </SettingsSection>
   )
 }
