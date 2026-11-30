@@ -10,7 +10,11 @@ import babel from '@rolldown/plugin-babel'
 const MONITOR_API = process.env.VITE_MONITOR_API ?? 'http://127.0.0.1:8467'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  // The demo is a static site that may be served from a subpath (GitHub
+  // Pages, a portfolio folder); routing is by hash, so relative asset URLs are
+  // all it takes. The real build stays absolute, as nginx serves it at /.
+  base: mode === 'demo' ? './' : '/',
   plugins: [
     react(),
     babel({ presets: [reactCompilerPreset()] })
@@ -31,4 +35,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))

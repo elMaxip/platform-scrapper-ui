@@ -24,6 +24,9 @@ pnpm test       # vitest run
 pnpm test:watch
 
 docker compose build && docker compose up   # los dos servicios, en contenedor
+
+pnpm dev:demo   # la demo: el monitor simulado en el navegador, sin backend
+pnpm build:demo # sitio estático en dist/ (base relativa), listo para Pages/Netlify
 ```
 
 Un solo test: `pnpm vitest run src/lib/groups.test.ts` — o por nombre:
@@ -226,6 +229,31 @@ las claves de `[monitor]` que deciden **qué** se avisa (los tres motivos) y
 Los tests son de **lógica pura** — no hay jsdom ni testing-library. Si algo
 necesita un componente montado, el diseño está mal: la lógica debería estar en
 `lib/`.
+
+### La demo: el otro lado del cable, simulado
+
+`--mode demo` (`.env.demo` pone `VITE_DEMO=1`) hace un sitio estático para el
+portafolio. **La interfaz es la de producción sin un solo cambio**; lo único
+simulado es el servidor, y entra por dos puertas: `request()` en
+`api/client.ts` llama a `demoFetch` en vez de `fetch`, y `openLogStream()`
+devuelve un `DemoSocket` en vez del WebSocket. Las dos descargas (CSV y logs)
+son `data:` URLs. Todo lo demás —hooks, `configModel`, el empalme por rango de
+líneas— corre igual que contra el monitor real, y por eso la demo prueba algo.
+
+`src/demo/`: `world.ts` es un monitor de juguete con reloj comprimido
+(planificador, carriles en paralelo, ronda de revisión que encuentra bajadas,
+pausa/detener, captcha de Mercado Libre, guardados que tardan en aplicarse y un
+log que lo narra); `server.ts` lo expone con los mismos códigos de estado (400
+y 409 al guardar); `configFile.ts` replica **línea por línea** `scan_sections`
+del backend —un escaneo que se corriera una línea empalmaría cada guardado una
+línea fuera— y valida las referencias que valida el cargador; `seed.ts` y
+`catalog.ts` generan el config y las publicaciones, **inventadas** (un portafolio
+es público y los vendedores de un scrape real no aceptaron salir en uno) y
+relativas a *ahora*, para que la demo no envejezca.
+
+En el build normal `import.meta.env.VITE_DEMO` es una constante falsa: la rama
+se pliega y `src/demo/` no llega al bundle. Si se toca la forma de un endpoint,
+hay que tocar también `server.ts`/`world.ts`, o la demo miente.
 
 ### El registro son dos cosas, y la pantalla dice cuál
 

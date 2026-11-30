@@ -16,6 +16,8 @@
 // would only prove that *this app* saved something.
 
 import { request } from './client'
+import { demoDownload } from '../demo/server'
+import { openDemoSocket } from '../demo/socket'
 import type { PauseState, ScrapingState } from './config'
 
 /** One phase of the scraping loop, as `control.py` reports it. */
@@ -497,6 +499,11 @@ export function logStreamUrl(): string {
   return `${protocol}//${window.location.host}/ws/stream`
 }
 
+/** Open the log stream: the monitor's socket, or the demo's stand-in for it. */
+export function openLogStream(): WebSocket {
+  return import.meta.env.VITE_DEMO ? openDemoSocket() : new WebSocket(logStreamUrl())
+}
+
 // --------------------------------------------------------------------------
 // The log files, as opposed to the live stream above
 // --------------------------------------------------------------------------
@@ -556,5 +563,6 @@ export async function fetchLogFile(
  * there, so nothing has to hold six megabytes in a blob to save it.
  */
 export function logsDownloadUrl(): string {
+  if (import.meta.env.VITE_DEMO) return demoDownload('logs')
   return '/api/logs/download'
 }

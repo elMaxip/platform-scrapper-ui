@@ -6,6 +6,7 @@
 // walks the whole corpus; a refresh moves only what actually changed.
 
 import type { DeleteResponse, ListingRecord, SyncResponse } from './types'
+import { demoFetch } from '../demo/server'
 
 /** Page size per request. The server caps this at 2000 (`MAX_LIMIT`). */
 const PAGE_SIZE = 1000
@@ -59,9 +60,12 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     if (token) finalHeaders.set('X-CSRF-Token', token)
   }
 
+  // The demo build answers in the browser. A constant at build time, so the
+  // normal build folds this to `fetch` and the demo modules are dropped.
+  const send = import.meta.env.VITE_DEMO ? demoFetch : fetch
   let response: Response
   try {
-    response = await fetch(path, {
+    response = await send(path, {
       credentials: 'same-origin',
       ...init,
       headers: finalHeaders,

@@ -276,6 +276,35 @@ a {
   color: var(--text-dim);
 }
 
+/* Solo en el build de demo: dice en todas las pantallas que el monitor es
+   simulado. Borde punteado y sin relleno, para que no se lea como un aviso del
+   monitor (esos sí son panel). */
+.demo-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--accent-line);
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.demo-note__title {
+  color: var(--accent-text);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.demo-note__text {
+  color: var(--text-muted);
+}
+.demo-note__link {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* La cabecera de una pantalla: título y una frase, y a la derecha lo que se
    hace con ella (buscar, actualizar, crear). */
 .page-head {
@@ -1456,8 +1485,15 @@ code {
   }
   .rail__spacer,
   .rail__sync,
-  .live__detail {
+  .live__detail,
+  .demo-note__text {
     display: none;
+  }
+  .demo-note {
+    flex-basis: 100%;
+    flex-direction: row;
+    justify-content: space-between;
+    margin-bottom: 0;
   }
   .live {
     flex-basis: 100%;

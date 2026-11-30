@@ -8,6 +8,7 @@
 // bad edit is rejected with the loader's own message instead of being written.
 
 import { ApiError, request } from './client'
+import { demoDownload } from '../demo/server'
 import type { ConfigSync, PhaseState } from './scraper'
 import type { Analysis } from '../lib/trackers'
 
@@ -439,6 +440,7 @@ export async function clearSession(marketplace: string): Promise<{ session: Sess
 
 /** Where the browser should go to download one group as a spreadsheet. */
 export function groupCsvUrl(item: string): string {
+  if (import.meta.env.VITE_DEMO) return demoDownload('csv', item)
   return `/api/listings/export.csv?item=${encodeURIComponent(item)}`
 }
 

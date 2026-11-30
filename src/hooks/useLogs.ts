@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LogRecord } from '../api/scraper'
-import { fetchLogs, logStreamUrl } from '../api/scraper'
+import { fetchLogs, openLogStream } from '../api/scraper'
 import { LOG_LIMIT, mergeRecords } from '../lib/scraperState'
 
 export { LOG_LIMIT }
@@ -76,7 +76,7 @@ export function useLogs(enabled = true): Logs {
       if (!mounted.current) return
       setStream('connecting')
       try {
-        socket = new WebSocket(logStreamUrl())
+        socket = openLogStream()
       } catch {
         retry = window.setTimeout(connect, RECONNECT_MS)
         return

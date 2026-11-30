@@ -217,6 +217,25 @@ function App() {
           )}
         </nav>
         <div className="rail__spacer" />
+        {/* Said on every screen, not in an intro page someone skips: a demo
+            that is mistaken for a live scraper is a worse demo. */}
+        {import.meta.env.VITE_DEMO && (
+          <div className="demo-note" role="note">
+            <span className="demo-note__title">Demo</span>
+            <span className="demo-note__text">
+              El monitor está simulado en tu navegador: nada se scrapea de verdad y los
+              cambios se pierden al recargar.
+            </span>
+            <a
+              className="demo-note__link"
+              href="https://github.com/elMaxip/platform-scrapper-ui"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Ver el código
+            </a>
+          </div>
+        )}
         <a className={`live live--${live.tone}`} href="#/estado" title="Ver el estado del scraper">
           <span className="live__dot" aria-hidden="true" />
           <span className="live__text">
